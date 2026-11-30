@@ -667,6 +667,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--orange);box-shadow:0 
 .agenda-avenir summary{cursor:pointer;font-weight:600;color:var(--muted);padding:6px 0}
 .agenda-note{font-size:12.5px;margin:12px 0 0}
 @media (max-width:600px){ .rdv{grid-template-columns:1fr} .rdv-quand{flex-direction:row;gap:8px} .rdv-act{justify-content:flex-start} }
+.agenda-lien{margin-top:6px}
 /* ---------- compta en clair ---------- */
 .essentiel .ess-intro{margin:4px 0 14px;font-size:15px}
 .ess-tuiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:6px}
@@ -4477,6 +4478,114 @@ document.addEventListener('change', async e=>{
   const af = rdvAFacturer().length;
   toast(`Agenda importé : ${n.nouveaux} nouveau${n.nouveaux>1?'x':''} rendez-vous${n.annules?`, ${plur(n.annules,'annulation')}`:''}${n.modifies?`, ${plur(n.modifies,'modification')}`:''}. ${af?`${af} rendez-vous à facturer.`:'Rien à facturer.'}${lu.evs.length && !n.nouveaux && !n.annules && !n.modifies && n.horsPeriode===lu.evs.length?' (Les rendez-vous du fichier sont hors de la période utile : 30 jours passés, 60 jours à venir.)':''}`);
 });
+/* =====================================================================
+   LIEN D'AGENDA : le lien de synchronisation (.ics / iCal) de Doctolib, Google Agenda ou Outlook,
+   collé une fois. « Actualiser l'agenda » relit ce lien :
+   - version ordinateur (application installée, window.cabinetDesktop) : lecture directe, et
+     actualisation toute seule à l'ouverture puis toutes les 15 minutes ;
+   - navigateur : lecture directe si le serveur de l'agenda l'autorise, sinon le navigateur
+     télécharge le fichier et la fenêtre propose de le choisir (2 clics).
+   Le lien est une clé secrète : il reste sur cet ordinateur (pas dans les sauvegardes exportées).
+   ===================================================================== */
+const LIEN_KEY = 'cabinet-psy-lien-agenda', AUTO_MIN = 15;
+const lienAgenda = () => { try{ return localStorage.getItem(LIEN_KEY) || ''; }catch(e){ return ''; } };
+const bureau = () => window.cabinetDesktop && typeof window.cabinetDesktop.lireAgenda === 'function' ? window.cabinetDesktop : null;
+/** lien collé → lien lisible (webcal:// → https://), ou '' s'il n'est pas valable */
+function lienNormalise(v){
+  let s = String(v||'').trim().replace(/^webcals?:\/\//i, 'https://');
+  try{ const u = new URL(s); return /^https?:$/.test(u.protocol) && u.hostname ? u.href : ''; }catch(e){ return ''; }
+}
+const lienCourt = l => { try{ const u = new URL(l); return u.hostname; }catch(e){ return ''; } };
+
+/** import du texte d'un agenda (fichier choisi ou lien relu). silencieux : pas de message s'il n'y a rien de nouveau */
+function importerTexteAgenda(txt, silencieux){
+  let lu; try{ lu = lireIcs(txt); }catch(err){ if(!silencieux) toast(err.message); return false; }
+  const avant = JSON.stringify(rdvs()), n = fusionnerAgenda(lu.evs);
+  const rien = !n.nouveaux && !n.annules && !n.modifies;
+  if(silencieux && rien){ S.rdv = JSON.parse(avant); try{ localStorage.setItem(LIEN_KEY+'-le', new Date().toISOString()); }catch(e){} if(UI.view==='seances') render(); return true; }
+  addLog(`Agenda importé · ${n.nouveaux} nouveau${n.nouveaux>1?'x':''}, ${n.annules} annulé${n.annules>1?'s':''}, ${n.modifies} modifié${n.modifies>1?'s':''}`);
+  if(!persist()){ S.rdv = JSON.parse(avant); return false; }
+  try{ localStorage.setItem(LIEN_KEY+'-le', new Date().toISOString()); }catch(e){}
+  render();
+  const af = rdvAFacturer().length;
+  toast(`Agenda à jour : ${n.nouveaux} nouveau${n.nouveaux>1?'x':''} rendez-vous${n.annules?`, ${plur(n.annules,'annulation')}`:''}${n.modifies?`, ${plur(n.modifies,'modification')}`:''}. ${af?`${af} rendez-vous à facturer.`:'Rien à facturer.'}${lu.evs.length && rien && n.horsPeriode===lu.evs.length?' (Les rendez-vous sont hors de la période utile : 30 jours passés, 60 jours à venir.)':''}`);
+  return true;
+}
+
+/** relit le lien. Renvoie le texte de l'agenda, ou null si le navigateur refuse de le lire directement */
+async function lireLienAgenda(lien){
+  const b = bureau();
+  if(b) return await b.lireAgenda(lien);   // version ordinateur : pas de restriction du navigateur
+  try{
+    const ctl = new AbortController(), t = setTimeout(()=>ctl.abort(), 15000);
+    const r = await fetch(lien, {cache:'no-store', credentials:'omit', signal:ctl.signal}); clearTimeout(t);
+    if(!r.ok) throw Object.assign(new Error(`Le lien de l’agenda ne répond pas (erreur ${r.status}). Vérifiez-le, ou recopiez-le depuis votre agenda.`), {lien:true});
+    return await r.text();
+  }catch(e){ if(e.lien) throw e; return null; }   // refus du navigateur (sécurité) : on passe au téléchargement
+}
+
+UI.agendaEnCours = false;
+async function actualiserAgenda(silencieux){
+  const lien = lienAgenda(); if(!lien) return modalLienAgenda();
+  if(UI.agendaEnCours) return; UI.agendaEnCours = true;
+  try{
+    const txt = await lireLienAgenda(lien);
+    if(txt!=null) return importerTexteAgenda(txt, silencieux);
+    if(silencieux) return;
+    // le navigateur ne peut pas lire le lien lui-même : il le télécharge, puis la psy choisit le fichier
+    window.open(lien, '_blank', 'noopener');
+    openModal(`<h2 class="cond">Encore un clic</h2>
+      <p>Votre navigateur vient de télécharger votre agenda (un fichier <b>.ics</b>, dans le dossier <b>Téléchargements</b>).</p>
+      <p class="muted" style="margin:0">Cliquez ci-dessous et choisissez le fichier le plus récent. Rien n’a été téléchargé&nbsp;? <a href="${esc(lien)}" target="_blank" rel="noopener">Télécharger l’agenda</a>, ou vérifiez votre lien («&nbsp;Modifier le lien&nbsp;»).</p>
+      <div class="actions"><button class="btn rouge" data-act="importAgendaFichier">${ico('down')} Choisir le fichier téléchargé</button><button class="btn ghost" data-act="close">Plus tard</button></div>`);
+  }catch(e){ if(!silencieux) toast(e && e.message ? e.message : 'Impossible de lire votre agenda pour le moment. Vérifiez votre connexion internet.'); }
+  finally{ UI.agendaEnCours = false; }
+}
+
+function modalLienAgenda(){
+  const l = lienAgenda();
+  openModal(`<h2 class="cond">${l?'Le lien de votre agenda':'Relier votre agenda'}</h2>
+    <p style="margin-top:0">Collez le <b>lien de synchronisation</b> de votre agenda (il finit souvent par <span class="mono">.ics</span>) :</p>
+    <ul class="muted" style="margin:0 0 12px;padding-left:18px;line-height:1.6">
+      <li><b>Doctolib Pro</b> : Paramètres › Agenda › synchronisation / agenda externe › copier le lien ;</li>
+      <li><b>Google Agenda</b> : Paramètres de l’agenda › Intégrer l’agenda › « Adresse secrète au format iCal » ;</li>
+      <li><b>Outlook</b> : Paramètres › Calendrier › Calendriers partagés › Publier › lien ICS.</li></ul>
+    <form id="flienagenda"><label class="l" for="fl-lien">Lien de l’agenda</label><input id="fl-lien" name="lien" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://… ou webcal://…" value="${esc(l)}">
+    <p class="muted" style="font-size:13px">Ce lien est une <b>clé secrète</b> : il donne accès à vos rendez-vous. Il reste sur cet ordinateur (il n’est pas dans les sauvegardes). Ne l’envoyez à personne.</p>
+    <div class="actions">${l?'<button type="button" class="btn ghost" data-act="oublierLienAgenda">Retirer le lien</button>':''}<button type="button" class="btn ghost" data-act="close">Annuler</button><button class="btn rouge" type="submit">Enregistrer et actualiser</button></div></form>`);
+}
+F.flienagenda = form => {
+  const v = form.querySelector('[name=lien]').value, l = lienNormalise(v);
+  if(!l) return toast(v.trim() ? 'Ce lien n’est pas valable : il doit commencer par https:// ou webcal://' : 'Collez d’abord le lien de votre agenda.');
+  try{ localStorage.setItem(LIEN_KEY, l); }catch(e){ return toast('Impossible d’enregistrer le lien sur cet ordinateur.'); }
+  closeModal(); render(); actualiserAgenda(false);
+};
+A.lienAgenda = () => modalLienAgenda();
+A.actualiserAgenda = () => actualiserAgenda(false);
+A.oublierLienAgenda = () => { try{ localStorage.removeItem(LIEN_KEY); localStorage.removeItem(LIEN_KEY+'-le'); }catch(e){} closeModal(); render(); toast('Lien de l’agenda retiré de cet ordinateur.'); };
+A.importAgendaFichier = () => { closeModal(); render(); A.importAgenda(); };
+
+// le bloc Agenda (page Séances) montre « Actualiser l'agenda » quand un lien est enregistré
+{ const bloc = blocAgenda;
+  blocAgenda = function(){
+    let h = bloc(); const l = lienAgenda();
+    const le = (()=>{ try{ return localStorage.getItem(LIEN_KEY+'-le') || ''; }catch(e){ return ''; } })();
+    const btns = l
+      ? `<button type="button" class="btn sm rouge" data-act="actualiserAgenda">${ico('down')} Actualiser l’agenda</button><button type="button" class="btn sm ghost" data-act="lienAgenda">Modifier le lien</button><button type="button" class="btn sm ghost" data-act="importAgenda">Importer un fichier</button>`
+      : `<button type="button" class="btn sm rouge" data-act="lienAgenda">Relier mon agenda</button><button type="button" class="btn sm" data-act="importAgenda">${ico('down')} Importer un fichier (.ics)</button>`;
+    h = h.replace(/<button type="button" class="btn sm[^"]*" data-act="importAgenda">[\s\S]*?<\/button>/, btns);
+    h = h.replace(/<p class="muted" style="margin:0">Importez le fichier agenda[\s\S]*?<\/p>/, '<p class="muted" style="margin:0">Cliquez «\u00a0Relier mon agenda\u00a0» et collez le lien de votre agenda (Doctolib, Google, Outlook)\u00a0: vos rendez-vous arrivent ici, et un clic suffit pour facturer la séance. Les annulations sont signalées. Vous pouvez aussi importer un fichier agenda (.ics).</p>');
+    if(l) h = h.replace('Réimportez le fichier pour voir les nouveaux rendez-vous et les annulations.', 'Cliquez «\u00a0Actualiser l’agenda\u00a0» pour voir les nouveaux rendez-vous et les annulations.');
+    const info = l ? `<p class="muted agenda-note agenda-lien">Relié à <b>${esc(lienCourt(l))}</b>${bureau()?` · actualisé tout seul toutes les ${AUTO_MIN} minutes`:''}${le?` · dernière actualisation : ${fdt(le)}`:''}.</p>` : '';
+    return h.replace(/<\/section>\s*$/, info + '</section>');
+  }; }
+
+// version ordinateur : actualisation à l'ouverture, puis toutes les 15 minutes (sans message s'il n'y a rien de nouveau)
+if(bureau()){
+  const auto = () => { if(lienAgenda() && !document.querySelector('#modal-root .modal')) actualiserAgenda(true); };
+  setTimeout(()=>Promise.resolve(window.bootPromise).then(()=>setTimeout(auto, 1000)), 0);   // après le démarrage
+  setInterval(auto, AUTO_MIN*60*1000);
+}
 /* =====================================================================
    COMPTA EN CLAIR : l'essentiel sans jargon, toutes les factures à portée de main,
    envoi de la facture au client en un clic (par la messagerie de l'ordinateur).
