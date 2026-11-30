@@ -13,7 +13,7 @@ et documents à remettre aux patients.
 3. Essayez :
    - « + Nouvelle séance » : la facture, la comptabilité et le livre des recettes se remplissent tout seuls ;
    - Séances › Agenda : « Facturer » un rendez-vous passé en un clic ;
-   - Comptabilité : « Votre compta en clair », puis l'onglet « Factures » et le bouton « Envoyer » ;
+   - Comptabilité : « Votre compta en clair », l’export Excel, puis l’onglet « Factures » et le bouton « Envoyer » ;
    - Documents PDF : attestations, documents à remettre aux patients.
 4. « Tout effacer » remet la démonstration à zéro.
 

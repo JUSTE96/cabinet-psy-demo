@@ -698,6 +698,9 @@ ol.ess-gestes{margin:0;padding-left:22px;display:grid;gap:8px;line-height:1.5}
 .essentiel .linkbtn{color:var(--sage-d);text-decoration:underline;text-underline-offset:3px;font-weight:600;background:none;border:0;padding:0;font:inherit;cursor:pointer}
 .ess-tuile .linkbtn{font-size:12.5px}
 @media (max-width:600px){ .seg{display:grid;grid-template-columns:1fr 1fr;border-radius:20px;width:100%} .seg button{justify-content:center;padding:9px 8px} }
+
+.ess-xl{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;margin:16px 0 0}
+.ess-xl .muted{font-size:13px}
 </style>
 </head>
 <body>
@@ -4495,6 +4498,7 @@ function blocEssentiel(){
       <li><b>Déclarer à l’URSSAF</b> ce que vous avez encaissé, chaque trimestre (ou chaque mois si vous avez choisi ce rythme), sur autoentrepreneur.urssaf.fr. Dernier trimestre terminé (${perLabel(tp)})&nbsp;: <b>${eur(Math.max(0,encTP))}</b>. <button class="linkbtn" data-act="recettesTrimestre" data-v="${tp}">voir le détail</button></li>
       <li><b>Une fois par an</b>, reporter le total encaissé de l’année sur votre déclaration de revenus (régime micro-BNC)${encAnP?`&nbsp;: <b>${eur(encAnP)}</b> pour ${anP}`:''}. <button class="linkbtn" data-act="pdfRecap" data-per="${encAnP?anP:an}">récapitulatif PDF ${encAnP?anP:an}</button></li>
     </ol>
+    <div class="ess-xl"><button class="btn rouge" data-act="excelCompta" data-per="${an}">${ico('down')} Toute la compta ${an} en Excel</button><span class="muted">recettes, factures, journal, grand livre, balance : à envoyer à votre comptable</span></div>
     <p class="muted ess-pied">Le livre des recettes et le grand livre (onglets ci-dessus, et « Documents PDF ») sont là pour votre comptable ou en cas de contrôle&nbsp;: vous n’avez pas besoin de les lire.</p>
   </section>`;
 }
@@ -4588,6 +4592,142 @@ const blocEnvoi = f => { const c = client(f.clientId); if(!c || f.annulee) retur
     : `<div class="envoi"><div><b>Envoyer la facture à ${esc(nomClient(c))}</b><span class="muted">Son e-mail sera gardé dans son dossier.</span></div><div class="envoi-saisie"><input type="email" placeholder="e-mail du client" aria-label="E-mail du client"><button class="btn rouge" data-act="envoyerFactEmail" data-id="${esc(f.id)}">Envoyer</button></div></div>`; };
 { const orig = modalAuto; modalAuto = function(f){ orig(f); const a = $('#modal-root .box .actions'); if(a) a.insertAdjacentHTML('beforebegin', blocEnvoi(f)); }; }
 { const orig = modalFacture; modalFacture = function(id){ orig(id); const f = facture(id), a = $('#modal-root .box .actions'); if(f && a && !f.annulee) a.insertAdjacentHTML('beforeend', `<button class="btn" data-act="envoyerFact" data-id="${esc(f.id)}">Envoyer au client</button>`); }; }
+/* =====================================================================
+   EXCEL : toute la comptabilité d'une année dans un classeur .xlsx (Excel, Numbers, LibreOffice)
+   Feuilles : Résumé, Recettes, Factures, Journal, Grand livre, Balance. Vrais nombres et vraies dates,
+   totaux en formules, en-têtes figés et filtres. Fabriqué sur l'ordinateur (JSZip), rien n'est envoyé.
+   ===================================================================== */
+const XL = (()=>{
+  const x = s => String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'');
+  const col = i => { let s = ''; i++; while(i>0){ const m = (i-1)%26; s = String.fromCharCode(65+m)+s; i = Math.floor((i-1)/26); } return s; };
+  const serie = d => (Date.UTC(+d.slice(0,4), +d.slice(5,7)-1, +d.slice(8,10)) - Date.UTC(1899,11,30)) / 86400000;
+  // styles : 0 texte · 1 en-tête · 2 euros · 3 date · 4 euros gras · 5 texte gras · 6 titre · 7 euros rouge si négatif (via format)
+  const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="2"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="#,##0.00\\ &quot;€&quot;;[Red]\\-#,##0.00\\ &quot;€&quot;"/></numFmts>
+<fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="16"/><color rgb="FFBE4E17"/><name val="Calibri"/></font></fonts>
+<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFBE4E17"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFDEADB"/><bgColor indexed="64"/></patternFill></fill></fills>
+<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top style="thin"><color rgb="FF26201C"/></top><bottom/><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="8">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
+<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="165" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>
+<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>
+<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+  /** cellule : texte, nombre, {d:'AAAA-MM-JJ'} date, {e:montant} euros, {f:'SUM(..)', v} formule euros, {t:texte, s:style} */
+  function cellule(v, r, c, base){
+    const ref = col(c)+r;
+    if(v==null || v==='') return '';
+    if(typeof v==='number') return `<c r="${ref}"${base?` s="${base}"`:''}><v>${v}</v></c>`;
+    if(typeof v==='object'){
+      if(v.d) return isDate(v.d) ? `<c r="${ref}" s="3"><v>${serie(v.d)}</v></c>` : '';
+      if(v.e!=null) return `<c r="${ref}" s="${v.gras?4:2}"><v>${round2(v.e)}</v></c>`;
+      if(v.f) return `<c r="${ref}" s="${v.gras===false?2:4}"><f>${x(v.f)}</f><v>${round2(v.v||0)}</v></c>`;
+      if(v.t!=null) return `<c r="${ref}" t="inlineStr" s="${v.s||0}"><is><t xml:space="preserve">${x(v.t)}</t></is></c>`;
+    }
+    return `<c r="${ref}" t="inlineStr"${base?` s="${base}"`:''}><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+  }
+  /** feuille : {nom, titre, entetes, lignes, largeurs, totaux} → xml ; l'en-tête est en ligne 3 (titre en ligne 1) */
+  function feuille({titre, entetes, lignes, largeurs}){
+    const L = 3, rows = [];
+    rows.push(`<row r="1">${cellule({t:titre, s:6}, 1, 0)}</row>`);
+    rows.push(`<row r="${L}">${entetes.map((h,c)=>cellule({t:h, s:1}, L, c)).join('')}</row>`);
+    lignes.forEach((l,i)=>{ const r = L+1+i; const tot = l.__total; rows.push(`<row r="${r}">${l.map((v,c)=>cellule(tot && typeof v==='string' ? {t:v, s:5} : v, r, c)).join('')}</row>`); });
+    const fin = L + Math.max(1, lignes.length), dim = `A1:${col(entetes.length-1)}${fin}`;
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<dimension ref="${dim}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="${L}" topLeftCell="A${L+1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="15"/><cols>${largeurs.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols>
+<sheetData>${rows.join('')}</sheetData>${lignes.length && !lignes.some(l=>l.__total) ? `<autoFilter ref="A${L}:${col(entetes.length-1)}${fin}"/>` : ''}
+<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  }
+  async function classeur(feuilles){
+    const z = new JSZip(), ajout = z.file.bind(z); z.file = (nom, data) => ajout(nom, data, {createFolders:false});   // pas d’entrées de dossier : format Office strict
+    z.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${feuilles.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`);
+    z.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`);
+    z.file('docProps/core.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>Comptabilité</dc:title><dc:creator>Cabinet</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().slice(0,19)}Z</dcterms:created></cp:coreProperties>`);
+    z.file('xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${feuilles.map((f,i)=>`<sheet name="${x(f.nom)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets><calcPr calcId="0" fullCalcOnLoad="1"/></workbook>`);
+    z.file('xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${feuilles.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${feuilles.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`);
+    z.file('xl/styles.xml', STYLES);
+    feuilles.forEach((f,i)=>z.file(`xl/worksheets/sheet${i+1}.xml`, feuille(f)));
+    return z.generateAsync({type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', compression:'DEFLATE'});
+  }
+  return {classeur, col};
+})();
+/** les feuilles de l'année : chaque total est une formule Excel (avec sa valeur déjà calculée) */
+function feuillesCompta(an){
+  const col = XL.col, nomP = nomPraticien() || 'Cabinet', L0 = 4;   // 1re ligne de données (titre l.1, en-tête l.3)
+  const somme = (c, n, v) => n>0 ? {f:`SUM(${col(c)}${L0}:${col(c)}${L0+n-1})`, v} : {e:v||0, gras:true};
+  const tot = (arr) => Object.assign(arr, {__total:true});
+  // Recettes
+  const rec = recettes(an);
+  const fRec = {nom:'Recettes', titre:`Livre des recettes ${an} — ${nomP}`, largeurs:[12,16,28,40,16,14], entetes:['Date','Pièce','Client','Nature','Mode','Montant'],
+    lignes:[...rec.map(r=>[{d:r.date}, r.numero||'', r.client, r.nature, r.mode, {e:r.montant}]), tot(['Total','','','','', somme(5, rec.length, sum(rec,'montant'))])]};
+  // Factures
+  const fs = S.factures.filter(f=>f.dateEmission.startsWith(an)).sort((a,b)=>a.numero.localeCompare(b.numero));
+  const statut = f => f.annulee ? `Annulée (${avoirOf(f).numero})` : f.paye ? 'Réglée' : f.creditImpute ? 'Réglée en partie' : 'À encaisser';
+  const actives = fs.filter(f=>!f.annulee), reste = f => f.annulee || f.paye ? 0 : resteDu(f);   // ce qui reste vraiment à encaisser
+  const fFact = {nom:'Factures', titre:`Factures ${an} — ${nomP}`, largeurs:[12,12,12,8,26,32,13,20,12,18,13,13], entetes:['N°','Émise le','Séance','Heure','Client','Prestation','Montant','Statut','Payée le','Mode','Reste dû','Envoyée le'],
+    lignes:[...fs.map(f=>[f.numero, {d:f.dateEmission}, {d:f.dateSeance}, f.heureSeance, f.clientNom, f.prestation, {e:f.montant}, statut(f), f.paye?{d:f.datePaiement}:'', f.paye?(MODES[f.modePaiement]?.l||''):'', {e:reste(f)}, f.envoiLe?{d:f.envoiLe}:''])]};
+  fFact.lignes.push(tot(['Total (hors annulées)','','','','','', {e:sum(actives,'montant'), gras:true}, '', '', '', somme(10, fs.length, round2(actives.reduce((t,f)=>t+reste(f),0))), '']));
+  // Journal
+  const ecr = ecrituresPer(an);
+  const fJ = {nom:'Journal', titre:`Journal ${an} — ${nomP}`, largeurs:[12,9,16,9,30,52,13,13], entetes:['Date','Journal','Pièce','Compte','Intitulé du compte','Libellé','Débit','Crédit'],
+    lignes:[...ecr.map(e=>[{d:e.date}, e.journal, e.piece, e.compte, COMPTES[e.compte]||'', e.libelle, e.debit?{e:e.debit}:'', e.credit?{e:e.credit}:''])]};
+  fJ.lignes.push(tot(['Total','','','','','', somme(6, ecr.length, sum(ecr,'debit')), somme(7, ecr.length, sum(ecr,'credit'))]));
+  // Grand livre : compte par compte, report, mouvements, solde progressif
+  const bal = balance(an), gl = [];
+  for(const b of bal){
+    gl.push(tot([`${b.compte} · ${b.intitule}`,'','','','','']));
+    let s = b.report;
+    gl.push([{d:periodeDebut(an)}, '', 'Report à nouveau', b.report>0?{e:b.report}:'', b.report<0?{e:-b.report}:'', {e:s}]);
+    ecr.filter(e=>e.compte===b.compte).forEach(e=>{ s = round2(s+e.debit-e.credit); gl.push([{d:e.date}, e.piece, e.libelle, e.debit?{e:e.debit}:'', e.credit?{e:e.credit}:'', {e:s}]); });
+    gl.push(tot([`Total ${b.compte}`,'','', {e:b.debit+(b.report>0?b.report:0), gras:true}, {e:b.credit+(b.report<0?-b.report:0), gras:true}, {e:s, gras:true}]));
+    gl.push([]);
+  }
+  const fGL = {nom:'Grand livre', titre:`Grand livre ${an} — ${nomP} (solde : positif = débiteur, négatif = créditeur)`, largeurs:[12,16,56,13,13,14], entetes:['Date','Pièce','Libellé','Débit','Crédit','Solde'], lignes:gl};
+  // Balance
+  const fB = {nom:'Balance', titre:`Balance des comptes ${an} — ${nomP}`, largeurs:[9,40,14,13,13,15,15], entetes:['Compte','Intitulé','Report','Débit','Crédit','Solde débiteur','Solde créditeur'],
+    lignes:bal.map(b=>[b.compte, b.intitule, {e:b.report}, {e:b.debit}, {e:b.credit}, {e:b.sd}, {e:b.sc}])};
+  fB.lignes.push(tot(['Total','', '', somme(3, bal.length, sum(bal,'debit')), somme(4, bal.length, sum(bal,'credit')), somme(5, bal.length, sum(bal,'sd')), somme(6, bal.length, sum(bal,'sc'))]));
+  // Résumé
+  const rc = recapAnnuel(an), trims = [1,2,3,4].map(t=>[`${t}${t===1?'er':'e'} trimestre`, {e:sum(recettes(`${an} T${t}`),'montant')}]);
+  const fR = {nom:'Résumé', titre:`Comptabilité ${an} — ${nomP}`, largeurs:[34,16,14,14], entetes:['', 'Montant', '', ''],
+    lignes:[['Encaissé dans l’année (à déclarer)', {e:sum(rec,'montant'), gras:true}], ['Facturé (honoraires, compte 706)', {e:sum(rc,'facture')}], ['Reste à encaisser', {e:round2(actives.reduce((t,f)=>t+reste(f),0))}], ['Nombre de séances', rc.reduce((t,m)=>t+m.seances,0)], [],
+      tot(['Encaissé par trimestre (URSSAF)','','','']), ...trims, [], tot(['Mois','Encaissé','Facturé','Séances']), ...rc.map(m=>[maj1(m.mois), {e:m.encaisse}, {e:m.facture}, m.seances]), [],
+      [`Fichier créé le ${fdt(new Date().toISOString())} par le logiciel Cabinet. Les totaux sont des formules : ils se recalculent si vous modifiez une ligne.`]]};
+  return [fR, fRec, fFact, fJ, fGL, fB];
+}
+async function exporterExcel(an, el){
+  if(!window.JSZip) return toast('Le module ZIP est introuvable : gardez le dossier « lib » à côté de cabinet.html.');
+  if(el) el.disabled = true;
+  try{
+    const blob = await XL.classeur(feuillesCompta(an));
+    download(`Comptabilite_${an}.xlsx`, blob);
+    addLog(`Comptabilité ${an} exportée en Excel`);
+    toast(`Classeur Excel prêt : Comptabilite_${an}.xlsx (résumé, recettes, factures, journal, grand livre, balance).`);
+  }catch(err){ toast('Export Excel impossible : '+err.message); }
+  finally{ if(el) el.disabled = false; }
+}
+A.excelCompta = (d, el) => exporterExcel(d.per || thisYear(), el);
+
+/* boutons : Documents PDF (tuile « Tout en Excel ») */
+{ const orig = vDocuments; vDocuments = function(){
+  const an = annees().includes(UI.anDocs) ? UI.anDocs : thisYear();
+  const tuile = `<div class="doc doc-xl"><div><div class="t cond">${ico('book')}Tout en Excel</div><p>Recettes, factures, journal, grand livre et balance dans un classeur Excel, pour votre comptable.</p></div><div class="btns"><button class="btn sm rouge" data-act="excelCompta" data-per="${an}">${ico('down')} Excel ${an}</button></div></div>`;
+  return orig().replace('<div class="docs">', '<div class="docs">'+tuile); }; }
 
 /* ===== VERSION DE DÉMONSTRATION (site de test en ligne) : bandeau, exemples, effacement ===== */
 (function(){
