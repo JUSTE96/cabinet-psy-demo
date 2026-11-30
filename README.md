@@ -1,17 +1,21 @@
 # Cabinet – Psychologie & Comptabilité (démonstration)
 
 Logiciel de gestion pour psychologue en libéral : dossiers clients, séances et notes d'honoraires,
-comptabilité automatique (grand livre, livre des recettes, journal, balance), documents PDF
+comptabilité automatique, factures envoyées en un clic, import de l'agenda, documents PDF
 et documents à remettre aux patients.
 
 **Tester en ligne : https://juste96.github.io/cabinet-psy-demo/**
 
 ## Pour tester
 1. Ouvrez le lien ci-dessus (de préférence avec Google Chrome).
-2. Cliquez sur « Charger des exemples » dans le bandeau du haut : un cabinet fictif est créé.
-3. Explorez : Accueil, Clients, Séances, Comptabilité, Documents PDF, Réglages.
-4. « + Nouvelle séance » : la facture, le grand livre et le livre des recettes se remplissent tout seuls.
-5. « Tout effacer » remet la démonstration à zéro.
+2. Cliquez sur « Charger des exemples » dans le bandeau du haut : un cabinet fictif est créé,
+   avec des séances, des factures et des rendez-vous d'agenda.
+3. Essayez :
+   - « + Nouvelle séance » : la facture, la comptabilité et le livre des recettes se remplissent tout seuls ;
+   - Séances › Agenda : « Facturer » un rendez-vous passé en un clic ;
+   - Comptabilité : « Votre compta en clair », puis l'onglet « Factures » et le bouton « Envoyer » ;
+   - Documents PDF : attestations, documents à remettre aux patients.
+4. « Tout effacer » remet la démonstration à zéro.
 
 ## Important
 - C'est une **version de démonstration** : n'y saisissez pas de vraies données de patients.

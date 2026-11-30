@@ -654,6 +654,50 @@ input:focus,select:focus,textarea:focus{border-color:var(--orange);box-shadow:0 
 .ra-modes>.l{flex:1 1 100%;margin:0}
 .ra-msp{margin:0 0 14px}
 @media (max-width:860px),(pointer:coarse){ .pat-doc .btns .btn.sm,.pat-chips .btn{min-height:44px;min-width:44px} .ra-modes .check,.ra-msp{min-height:44px} }
+/* ---------- agenda importé ---------- */
+.agenda .rdv-liste{display:grid;gap:8px;margin-top:8px}
+.rdv{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:6px 14px;align-items:center;border:1.5px solid var(--line);border-radius:16px;padding:10px 14px;background:var(--surface)}
+.rdv-quand{display:flex;flex-direction:column;line-height:1.25}
+.rdv-quand span{font-variant-numeric:tabular-nums;color:var(--muted)}
+.rdv-qui{display:flex;flex-direction:column;gap:2px;min-width:0;font-weight:600}
+.rdv-qui .muted{font-weight:400;font-size:13px}
+.rdv-act{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+.agenda-h{font-size:16px;margin:16px 0 4px}
+.agenda-avenir{margin-top:14px}
+.agenda-avenir summary{cursor:pointer;font-weight:600;color:var(--muted);padding:6px 0}
+.agenda-note{font-size:12.5px;margin:12px 0 0}
+@media (max-width:600px){ .rdv{grid-template-columns:1fr} .rdv-quand{flex-direction:row;gap:8px} .rdv-act{justify-content:flex-start} }
+/* ---------- compta en clair ---------- */
+.essentiel .ess-intro{margin:4px 0 14px;font-size:15px}
+.ess-tuiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:6px}
+.ess-tuile{border:1.5px solid var(--line);border-radius:18px;padding:12px 14px;background:var(--surface)}
+.ess-tuile .l{font-size:13px;font-weight:600;color:var(--muted)}
+.ess-tuile .v{font-size:26px;font-weight:600;margin:2px 0}
+.ess-tuile .s{font-size:12.5px;color:var(--muted)}
+.ess-tuile.ok .v{color:var(--vert)} .ess-tuile.wait .v{color:var(--amber-d)}
+.ess-h{font-size:17px;margin:18px 0 6px}
+ol.ess-gestes{margin:0;padding-left:22px;display:grid;gap:8px;line-height:1.5}
+.ess-pied{font-size:13px;margin:14px 0 0}
+.fact-outils{display:flex;gap:8px;flex-wrap:wrap}
+.fact-outils input{flex:2 1 220px} .fact-outils select{flex:1 1 150px;width:auto}
+.fact-compte{font-size:13px;margin:8px 0 6px;min-height:1.2em}
+.fact-liste{display:grid;gap:8px}
+.fl{display:grid;grid-template-columns:150px minmax(0,1fr) auto auto;gap:6px 14px;align-items:center;border:1.5px solid var(--line);border-radius:16px;padding:10px 14px;background:var(--surface)}
+.fl-num,.fl-qui{display:flex;flex-direction:column;gap:2px;min-width:0}
+.fl-num .muted,.fl-qui .muted{font-size:12.5px}
+.fl-mont{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.fl-mont .cond{font-size:17px;font-weight:600}
+.fl-act{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.fact-aide{font-size:12.5px;margin:14px 0 0}
+.envoi{display:flex;gap:10px 16px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--sage-l);border:1.5px solid var(--sage-d);border-radius:18px;padding:12px 16px;margin:16px 0 0}
+.envoi > div:first-child{display:flex;flex-direction:column;gap:2px}
+.envoi .muted{font-size:13px}
+.envoi-saisie{display:flex;gap:8px;flex:1 1 260px}
+.envoi-saisie input{flex:1 1 auto;min-width:0}
+@media (max-width:700px){ .fl{grid-template-columns:minmax(0,1fr) auto} .fl-num{grid-column:1/-1;flex-direction:row;gap:10px} .fl-act{grid-column:1/-1;justify-content:flex-start} }
+.essentiel .linkbtn{color:var(--sage-d);text-decoration:underline;text-underline-offset:3px;font-weight:600;background:none;border:0;padding:0;font:inherit;cursor:pointer}
+.ess-tuile .linkbtn{font-size:12.5px}
+@media (max-width:600px){ .seg{display:grid;grid-template-columns:1fr 1fr;border-radius:20px;width:100%} .seg button{justify-content:center;padding:9px 8px} }
 </style>
 </head>
 <body>
@@ -847,7 +891,7 @@ function defaultState(){
   return {
     praticien:{nom:'',prenom:'',titre:'Psychologue',adresse:'',siret:'',adeli:'',rpps:'',email:'',tel:'',iban:'',tarif:'60',prestation:'Séance de psychologie',
       dureeSeance:'45 min', delaiAnnulation:'48 h', seanceNonAnnulee:'est due', monSoutienPsy:'', modesAcceptes:'especes,cheque,virement', texteDocuments:'', forceMajeure:'1', mediateur:''},   // « Vos documents patients »
-    clients:[], factures:[], ecritures:[], compteurs:{}, log:[], derniereSauvegarde:'', demandes:[]
+    clients:[], factures:[], ecritures:[], compteurs:{}, log:[], derniereSauvegarde:'', demandes:[], rdv:[]
   };
 }
 /** texte enregistré → état réparé ; null s'il est illisible ou d'une forme inconnue (ces données-là ne sont jamais écrasées) */
@@ -862,7 +906,7 @@ function normaliser(s, info={}){
   const m = Object.assign(defaultState(), s);
   m.praticien = Object.assign(defaultState().praticien, s.praticien && typeof s.praticien==='object' ? s.praticien : {});
   Object.keys(defaultState().praticien).forEach(k=>{ const v = m.praticien[k]; if(typeof v!=='string') m.praticien[k] = v==null || typeof v==='object' ? '' : String(v); });
-  ['clients','factures','ecritures','log','demandes'].forEach(k=>{ m[k] = Array.isArray(m[k]) ? m[k].filter(x=>x && typeof x==='object') : []; });
+  ['clients','factures','ecritures','log','demandes','rdv'].forEach(k=>{ m[k] = Array.isArray(m[k]) ? m[k].filter(x=>x && typeof x==='object') : []; });
   // données abîmées (sauvegarde modifiée à la main, ancienne version) : on répare les champs indispensables à l'affichage
   const txt = (o,ks) => ks.forEach(k=>{ if(typeof o[k]!=='string') o[k] = o[k]==null ? '' : String(o[k]); });
   const num = v => Math.round((Number(v)||0)*100)/100;
@@ -871,6 +915,7 @@ function normaliser(s, info={}){
     if(f.emetteur!=null && typeof f.emetteur!=='object') delete f.emetteur; });
   m.ecritures.forEach(e=>{ txt(e,['date','journal','piece','compte','libelle']); e.debit = num(e.debit); e.credit = num(e.credit); });
   m.clients.forEach(c=>txt(c,['id','nom','prenom']));
+  m.rdv.forEach(r=>txt(r,['uid','date','heure','fin','titre','factureId','importeLe']));
   m.demandes.forEach(x=>txt(x,['id','clientId','type','demandeLe','du','au','factureId','note','statut','envoyeLe','ref','creeLe']));
   m.log.forEach(l=>txt(l,['at','texte']));
   if(!m.compteurs || typeof m.compteurs!=='object' || Array.isArray(m.compteurs)) m.compteurs = {};
@@ -1252,6 +1297,8 @@ function vAccueil(){
   if(!S.factures.length) todo.push(['Enregistrer votre première séance — le dossier client se crée en même temps','newSeance','','+ Séance']);
   const totalDu = round2(du.reduce((t,f)=>t+resteDu(f),0));
   if(du.length) todo.push([`Encaisser ${plur(du.length,'facture')} en attente — ${eur(totalDu)}`,'go','reglements','Encaisser']);
+  const rdvAF = rdvAFacturer();
+  if(rdvAF.length) todo.push([`Facturer ${rdvAF.length>1?`les ${rdvAF.length} rendez-vous passés`:'le rendez-vous passé'} de l’agenda`,'go','seances','Facturer']);
   const dem = demandesAFaire(), nomsDem = [...new Set(dem.map(x=>nomClient(client(x.clientId))))];
   if(dem.length) todo.push([`Envoyer ${dem.length>1?`les ${dem.length} documents demandés`:'le document demandé'} par ${esc(joindreEt(nomsDem.length>3?[...nomsDem.slice(0,3),`${nomsDem.length-3} autres`]:nomsDem))}`,'go','documents','Voir']);
   const jours = joursDepuisSauvegarde(), aSauver = sauvegardeARefaire();
@@ -1382,7 +1429,7 @@ function vSeances(){
   return head({eyebrow:`${plur(fs.filter(f=>!f.annulee).length,'séance')} en ${an}`, titre:'Séances & factures',
       intro:'Chaque séance a sa facture, numérotée dans l’ordre et horodatée. Pour modifier une facture : ouvrez-la puis « Corriger la facture » (ou « Corriger le paiement » pour un paiement mal saisi).',
       actions:`<button class="btn rouge" data-act="newSeance">${ico('plus')} Nouvelle séance</button>`})
-  + `<div class="sheet"><div class="bar"><h2 class="cond">Par mois <small>du plus récent au plus ancien</small></h2><div class="right"><select data-change="anSeances" style="width:auto" aria-label="Année">${ans.map(a=>`<option ${a===an?'selected':''}>${a}</option>`).join('')}</select></div></div>
+  + blocAgenda() + `<div class="sheet"><div class="bar"><h2 class="cond">Par mois <small>du plus récent au plus ancien</small></h2><div class="right"><select data-change="anSeances" style="width:auto" aria-label="Année">${ans.map(a=>`<option ${a===an?'selected':''}>${a}</option>`).join('')}</select></div></div>
     ${fs.length?Object.entries(groups).map(([ym,l])=>{const a=l.filter(f=>!f.annulee);return `<div class="group"><span class="cond">${moisLabel(ym)}</span><span class="muted">${plur(a.length,'séance')} · ${eur(sum(a,'montant'))}</span></div>${tableFactures(l)}`}).join(''):'<p class="muted">Aucune séance cette année.</p>'}
   </div>`;
 }
@@ -2725,6 +2772,7 @@ function validerSauvegarde(d){
       if(x.type==='duplicata' ? !idsF.has(x.factureId) : !(isDate(x.du) && isDate(x.au) && x.du<=x.au)) return `${q} a une période ou une facture invalide`;
     }
   }
+  if(d.rdv!=null && !(Array.isArray(d.rdv) && d.rdv.every(r=>obj(r) && typeof r.uid==='string' && isDate(r.date) && isTime(r.heure)))) return 'les rendez-vous de l’agenda importé sont illisibles';
   if(d.log!=null && !Array.isArray(d.log)) return 'le journal des automatismes est illisible';
   if(d.derniereSauvegarde!=null && typeof d.derniereSauvegarde!=='string') return 'la date de la sauvegarde est illisible';
   return '';
@@ -4286,6 +4334,261 @@ function blocPatientsClient(c){
   </section>`;
 }
 
+/* =====================================================================
+   AGENDA : import d'un fichier agenda (.ics) exporté de Google Agenda, Outlook, Apple Calendrier…
+   (Doctolib peut recopier ses rendez-vous dans ces agendas). Les rendez-vous passés deviennent
+   des séances facturées en un clic ; un rendez-vous annulé (ou disparu au réimport) est signalé.
+   Seuls le titre, la date, l'heure et l'identifiant du rendez-vous sont gardés (pas la description).
+   ===================================================================== */
+const AGENDA_PASSE = 30, AGENDA_FUTUR = 60;   // fenêtre importée : 30 jours en arrière, 60 jours à venir
+const rdvs = () => Array.isArray(S.rdv) ? S.rdv : (S.rdv = []);
+const dateDecalee = n => { const d = new Date(); d.setDate(d.getDate()+n); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
+/** lit le texte d'un fichier .ics → [{uid, date, heure, fin, titre, annule}] (rendez-vous avec une heure ; journées entières et répétitions ignorées) */
+function lireIcs(txt){
+  const lignes = String(txt||'').replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,'').split('\n');   // lignes repliées (RFC 5545)
+  if(!lignes.some(l=>/^BEGIN:VCALENDAR/i.test(l))) throw new Error('Ce fichier n’est pas un fichier agenda (.ics).');
+  const out = [], ignores = {journee:0, repetes:0, sansHeure:0};
+  let ev = null;
+  const valeur = l => l.slice(l.indexOf(':')+1);
+  const texte = v => v.replace(/\\n/gi,' ').replace(/\\([,;\\])/g,'$1').trim();
+  const quand = l => {   // DTSTART;TZID=Europe/Paris:20261130T104500 | DTSTART:20261130T094500Z | DTSTART;VALUE=DATE:20261130
+    const v = valeur(l).trim(), m = v.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/);
+    if(!m) return null;
+    if(!m[4]) return {journee:true};
+    if(m[7]){ const d = new Date(Date.UTC(+m[1], +m[2]-1, +m[3], +m[4], +m[5])); return {date:`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`, heure:`${pad(d.getHours())}:${pad(d.getMinutes())}`}; }
+    return {date:`${m[1]}-${m[2]}-${m[3]}`, heure:`${m[4]}:${m[5]}`};   // heure locale du cabinet (ou fuseau de l'agenda)
+  };
+  for(const l of lignes){
+    if(/^BEGIN:VEVENT/i.test(l)){ ev = {}; continue; }
+    if(!ev) continue;
+    if(/^END:VEVENT/i.test(l)){
+      if(ev.rrule) ignores.repetes++;
+      else if(!ev.debut) ignores.sansHeure++;
+      else if(ev.debut.journee) ignores.journee++;
+      else if(ev.uid) out.push({uid:ev.uid + (ev.recid?'@'+ev.recid:''), date:ev.debut.date, heure:ev.debut.heure, fin:ev.fin&&!ev.fin.journee?ev.fin.heure:'', titre:(ev.titre||'Rendez-vous').slice(0,120), annule:ev.annule===true});
+      ev = null; continue;
+    }
+    const k = l.slice(0, Math.max(0, l.search(/[;:]/))).toUpperCase();
+    if(k==='UID') ev.uid = valeur(l).trim().slice(0,200);
+    else if(k==='DTSTART') ev.debut = quand(l);
+    else if(k==='DTEND') ev.fin = quand(l);
+    else if(k==='SUMMARY') ev.titre = texte(valeur(l));
+    else if(k==='STATUS') ev.annule = /CANCELLED/i.test(valeur(l));
+    else if(k==='RRULE') ev.rrule = true;
+    else if(k==='RECURRENCE-ID') ev.recid = valeur(l).trim();
+  }
+  return {evs:out, ignores};
+}
+const sansAccents = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+/** clients dont le nom ET le prénom figurent dans le titre du rendez-vous */
+function clientsDuRdv(r){
+  const t = ' '+sansAccents(r.titre)+' ';
+  return S.clients.filter(c=>{ const n = sansAccents(c.nom), p = sansAccents(c.prenom); return n && p && t.includes(' '+n+' ') && t.includes(' '+p+' '); });
+}
+/** nom et prénom devinés depuis le titre (« Sophie BERNARD », « RDV - BERNARD Sophie (consultation) ») */
+function nomDuRdv(r){
+  let t = String(r.titre||'').replace(/\(.*?\)|\[.*?\]/g,' ').replace(/^\s*(rdv|rendez-vous|consultation|séance|seance|psy)\s*[:\-–·]?\s*/i,'').replace(/\s*[:\-–·]\s*(consultation|séance|seance|première.*|premiere.*|suivi.*)$/i,'').replace(/\s+/g,' ').trim();
+  const mots = t.split(' ').filter(Boolean); if(mots.length<2) return {nom:t, prenom:''};
+  const maj = mots.filter(m=>m.length>1 && m===m.toUpperCase() && /\p{L}/u.test(m));
+  if(maj.length && maj.length<mots.length) return {nom:maj.join(' '), prenom:mots.filter(m=>!maj.includes(m)).join(' ')};
+  return {prenom:mots[0], nom:mots.slice(1).join(' ')};
+}
+const minutes = h => { const [a,b] = String(h||'').split(':').map(Number); return a*60+(b||0); };
+/** facture déjà faite pour ce rendez-vous : celle créée depuis l'agenda, sinon une séance du même client, même jour, à 30 min près */
+function factureDuRdv(r){
+  const f0 = r.factureId && facture(r.factureId); if(f0 && !f0.annulee) return f0;
+  const cs = clientsDuRdv(r).map(c=>c.id);
+  return S.factures.find(f=>!f.annulee && f.dateSeance===r.date && Math.abs(minutes(f.heureSeance)-minutes(r.heure))<=30 && cs.includes(f.clientId)) || null;
+}
+const etatRdv = r => factureDuRdv(r) ? 'facture' : r.ignore ? 'ignore' : r.annule ? 'annule' : r.date > today() || (r.date===today() && r.heure > nowTime()) ? 'avenir' : 'afacturer';
+const rdvAFacturer = () => rdvs().filter(r=>etatRdv(r)==='afacturer');
+/** fusionne un import : nouveaux, modifiés (heure, titre), annulés (statut ou disparus de l'agenda) */
+function fusionnerAgenda(evs){
+  const deb = dateDecalee(-AGENDA_PASSE), fin = dateDecalee(AGENDA_FUTUR);
+  const dans = evs.filter(e=>e.date>=deb && e.date<=fin), parUid = new Map(dans.map(e=>[e.uid,e]));
+  const n = {nouveaux:0, modifies:0, annules:0, horsPeriode:evs.length-dans.length};
+  for(const e of dans){
+    const r = rdvs().find(x=>x.uid===e.uid);
+    if(!r){ rdvs().push({uid:e.uid, date:e.date, heure:e.heure, fin:e.fin, titre:e.titre, annule:e.annule, ignore:false, factureId:'', importeLe:new Date().toISOString()}); if(e.annule) n.annules++; else n.nouveaux++; continue; }
+    if(e.annule && !r.annule){ r.annule = true; n.annules++; }
+    if(r.date!==e.date || r.heure!==e.heure || r.titre!==e.titre){ Object.assign(r, {date:e.date, heure:e.heure, fin:e.fin, titre:e.titre}); n.modifies++; }
+    if(!e.annule && r.annule && !factureDuRdv(r)){ r.annule = false; n.modifies++; }
+  }
+  // rendez-vous disparus de l'agenda (dans la période couverte par le fichier) : annulés, sauf s'ils sont déjà facturés
+  if(dans.length){
+    const min = dans.reduce((m,e)=>e.date<m?e.date:m, fin), max = dans.reduce((m,e)=>e.date>m?e.date:m, deb);
+    rdvs().forEach(r=>{ if(!parUid.has(r.uid) && !r.annule && r.date>=min && r.date<=max && !factureDuRdv(r)){ r.annule = true; r.disparu = true; n.annules++; } });
+  }
+  S.rdv = rdvs().filter(r=>r.date>=dateDecalee(-365));   // on n'en garde qu'un an
+  return n;
+}
+function blocAgenda(){
+  const l = rdvs().slice().sort((a,b)=>(a.date+a.heure).localeCompare(b.date+b.heure));
+  const af = l.filter(r=>etatRdv(r)==='afacturer'), av = l.filter(r=>etatRdv(r)==='avenir');
+  const ann = l.filter(r=>etatRdv(r)==='annule' && r.date>=dateDecalee(-14));
+  const jour = d => d===today() ? 'Aujourd’hui' : d===dateDecalee(-1) ? 'Hier' : d===dateDecalee(1) ? 'Demain' : fdate(d);
+  const ligne = (r, actions) => `<div class="rdv"><div class="rdv-quand"><b>${jour(r.date)}</b><span>${esc(r.heure)}</span></div>
+    <div class="rdv-qui">${esc(r.titre)}${(()=>{ const cs = clientsDuRdv(r); return cs.length===1 ? `<span class="muted">dossier : ${esc(libClient(cs[0]))}</span>` : cs.length>1 ? '<span class="muted">plusieurs dossiers possibles</span>' : '<span class="muted">nouveau client</span>'; })()}</div>
+    <div class="rdv-act">${actions}</div></div>`;
+  const imp = `<button type="button" class="btn sm${l.length?'':' rouge'}" data-act="importAgenda">${ico('down')} Importer l’agenda (.ics)</button><input type="file" accept=".ics,text/calendar" id="import-ics" class="ra-vh" tabindex="-1" aria-hidden="true">`;
+  return `<section class="sheet agenda"><div class="bar"><h2 class="cond">Agenda <small>${af.length?`${af.length} rendez-vous à facturer`:l.length?'tout est facturé':'Doctolib, Google, Outlook…'}</small></h2><div class="right">${imp}</div></div>
+    ${!l.length?`<p class="muted" style="margin:0">Importez le fichier agenda (.ics) de votre agenda (Doctolib peut recopier vos rendez-vous dans Google Agenda ou Outlook, qui savent l’exporter). Les rendez-vous passés apparaissent ici : un clic, et la séance est facturée. Réimportez le fichier pour voir les annulations.</p>`:''}
+    ${af.length?`<div class="rdv-liste">${af.map(r=>ligne(r, `<button class="btn sm rouge" data-act="rdvFacturer" data-id="${esc(r.uid)}">Facturer</button><button class="btn sm" data-act="rdvAbsence" data-id="${esc(r.uid)}">Non honoré</button><button class="btn sm ghost" data-act="rdvIgnorer" data-id="${esc(r.uid)}" aria-label="Ignorer le rendez-vous ${esc(r.titre)}">Ignorer</button>`)).join('')}</div>`:''}
+    ${ann.length?`<h3 class="cond agenda-h">Annulés <small class="muted">ces 15 derniers jours</small></h3><div class="rdv-liste">${ann.map(r=>ligne(r, `<span class="tag off">Annulé${r.disparu?' (retiré de l’agenda)':''}</span><button class="btn sm ghost" data-act="rdvAbsence" data-id="${esc(r.uid)}">Facturer quand même</button>`)).join('')}</div>`:''}
+    ${av.length?`<details class="agenda-avenir"><summary>${av.length} rendez-vous à venir</summary><div class="rdv-liste">${av.map(r=>ligne(r,'<span class="tag wait">À venir</span>')).join('')}</div></details>`:''}
+    ${l.length?`<p class="muted agenda-note">Dernier import : ${fdt(l.reduce((m,r)=>r.importeLe>m?r.importeLe:m,''))}. Réimportez le fichier pour voir les nouveaux rendez-vous et les annulations.</p>`:''}
+  </section>`;
+}
+/** ouvre la fenêtre de séance pré-remplie avec le rendez-vous (client, date, heure) */
+function facturerRdv(r, absence){
+  const cs = clientsDuRdv(r);
+  UI.rdvEnCours = {uid:r.uid, date:r.date, heure:r.heure};
+  modalSeance(cs.length===1 ? cs[0].id : null);
+  const fm = $('#fseance'); if(!fm) return;
+  const set = (n, v) => { const el = fm.querySelector(`[name=${n}]`); if(el){ el.value = v; el.dispatchEvent(new Event('input', {bubbles:true})); } };
+  if(!cs.length){ const sel = fm.querySelector('select[name=clientId]'); sel.value = '__new'; sel.dispatchEvent(new Event('change', {bubbles:true})); const g = nomDuRdv(r); set('nvNom', g.nom); set('nvPrenom', g.prenom); }
+  set('dateSeance', r.date); set('heureSeance', r.heure);
+  if(absence){ const a = fm.querySelector('[name=absence]'); if(a){ a.checked = true; a.dispatchEvent(new Event('change', {bubbles:true})); } }
+  const box = fm.closest('.box'); if(box) box.insertAdjacentHTML('afterbegin', `<p class="notecli" style="margin:0 0 12px">Rendez-vous de l’agenda : <b>${esc(r.titre)}</b>, ${fdate(r.date)} à ${esc(r.heure)}.${cs.length>1?' Plusieurs dossiers portent ce nom : choisissez le bon.':!cs.length?' Nouveau client : vérifiez le nom et le prénom.':''}</p>`);
+}
+// la facture créée depuis la fenêtre ouverte par l'agenda est rattachée au rendez-vous
+{ const creer = creerFacture;
+  creerFacture = function(d){
+    const f = creer(d), e = UI.rdvEnCours;
+    if(e && f && f.dateSeance===e.date && f.heureSeance===e.heure){ const r = rdvs().find(x=>x.uid===e.uid); if(r){ r.factureId = f.id; r.ignore = false; } UI.rdvEnCours = null; }
+    return f;
+  }; }
+A.importAgenda = () => { const i = $('#import-ics'); if(i){ i.value = ''; i.click(); } };
+A.rdvFacturer = d => { const r = rdvs().find(x=>x.uid===d.id); if(r) facturerRdv(r, false); };
+A.rdvAbsence = d => { const r = rdvs().find(x=>x.uid===d.id); if(r) facturerRdv(r, true); };
+A.rdvIgnorer = d => { const r = rdvs().find(x=>x.uid===d.id); if(!r) return; r.ignore = true; if(!persist()) return; render(); toast('Rendez-vous ignoré (pas une séance à facturer).'); };
+document.addEventListener('change', async e=>{
+  if(!e.target || e.target.id!=='import-ics') return;
+  const fich = e.target.files && e.target.files[0]; if(!fich) return;
+  if(fich.size > 20e6) return toast('Fichier trop volumineux pour un agenda.');
+  let lu; try{ lu = lireIcs(await fich.text()); }catch(err){ return toast(err.message); }
+  const avant = JSON.stringify(rdvs()), n = fusionnerAgenda(lu.evs);
+  addLog(`Agenda importé · ${n.nouveaux} nouveau${n.nouveaux>1?'x':''}, ${n.annules} annulé${n.annules>1?'s':''}, ${n.modifies} modifié${n.modifies>1?'s':''}`);
+  if(!persist()){ S.rdv = JSON.parse(avant); return; }
+  render();
+  const af = rdvAFacturer().length;
+  toast(`Agenda importé : ${n.nouveaux} nouveau${n.nouveaux>1?'x':''} rendez-vous${n.annules?`, ${plur(n.annules,'annulation')}`:''}${n.modifies?`, ${plur(n.modifies,'modification')}`:''}. ${af?`${af} rendez-vous à facturer.`:'Rien à facturer.'}${lu.evs.length && !n.nouveaux && !n.annules && !n.modifies && n.horsPeriode===lu.evs.length?' (Les rendez-vous du fichier sont hors de la période utile : 30 jours passés, 60 jours à venir.)':''}`);
+});
+/* =====================================================================
+   COMPTA EN CLAIR : l'essentiel sans jargon, toutes les factures à portée de main,
+   envoi de la facture au client en un clic (par la messagerie de l'ordinateur).
+   ===================================================================== */
+SUBS.splice(1, 0, ['factures','Factures']);   // onglet « Factures » juste après « À encaisser »
+const trimPrecedent = () => { const d = new Date(), t = Math.floor(d.getMonth()/3); return t===0 ? `${d.getFullYear()-1} T4` : `${d.getFullYear()} T${t}`; };
+function blocEssentiel(){
+  const an = thisYear(), tq = trimestre(today()), tp = trimPrecedent(), anP = String(+an-1);
+  const encAn = sum(recettes(an),'montant'), encT = sum(recettes(tq),'montant'), encTP = sum(recettes(tp),'montant'), encAnP = sum(recettes(anP),'montant');
+  const du = S.factures.filter(f=>!f.annulee&&!f.paye), reste = round2(du.reduce((t,f)=>t+resteDu(f),0));
+  const nbF = S.factures.filter(f=>!f.annulee && f.dateEmission.startsWith(an)).length;
+  const tuile = (l, v, s, cls='') => `<div class="ess-tuile ${cls}"><div class="l">${l}</div><div class="v cond">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+  return `<section class="sheet essentiel"><h2 class="cond">Votre compta en clair</h2>
+    <p class="ess-intro">Tout s’écrit <b>tout seul</b>&nbsp;: chaque séance et chaque paiement sont inscrits automatiquement dans vos livres obligatoires. Vous n’avez <b>aucune écriture</b> à faire.</p>
+    <div class="ess-tuiles">${tuile(`Encaissé en ${an}`, eur(encAn), 'ce que vous avez reçu', 'ok')}${tuile('Ce trimestre', eur(encT), perLabel(tq))}${tuile('Reste à encaisser', eur(reste), du.length?plur(du.length,'facture')+' en attente':'tout est payé', du.length?'wait':'')}${tuile(`Factures ${an}`, String(nbF), '<button class="linkbtn" data-act="go" data-v="factures">les voir</button>')}</div>
+    <h3 class="cond ess-h">Vos seuls gestes</h3>
+    <ol class="ess-gestes">
+      <li><b>Encaisser</b> les séances pas encore payées${du.length?`&nbsp;: <b>${plur(du.length,'facture')}</b>, juste en dessous.`:'&nbsp;: rien en attente.'}</li>
+      <li><b>Déclarer à l’URSSAF</b> ce que vous avez encaissé, chaque trimestre (ou chaque mois si vous avez choisi ce rythme), sur autoentrepreneur.urssaf.fr. Dernier trimestre terminé (${perLabel(tp)})&nbsp;: <b>${eur(Math.max(0,encTP))}</b>. <button class="linkbtn" data-act="recettesTrimestre" data-v="${tp}">voir le détail</button></li>
+      <li><b>Une fois par an</b>, reporter le total encaissé de l’année sur votre déclaration de revenus (régime micro-BNC)${encAnP?`&nbsp;: <b>${eur(encAnP)}</b> pour ${anP}`:''}. <button class="linkbtn" data-act="pdfRecap" data-per="${encAnP?anP:an}">récapitulatif PDF ${encAnP?anP:an}</button></li>
+    </ol>
+    <p class="muted ess-pied">Le livre des recettes et le grand livre (onglets ci-dessus, et « Documents PDF ») sont là pour votre comptable ou en cas de contrôle&nbsp;: vous n’avez pas besoin de les lire.</p>
+  </section>`;
+}
+{ const orig = vReglements; vReglements = function(){ return orig().replace('</header>', '</header>'+blocEssentiel()); }; }
+
+/* ---------- toutes les factures ---------- */
+const FILTRES_FACT = [['toutes','Toutes'],['attente','À encaisser'],['reglees','Réglées'],['annulees','Annulées'],['nonenv','Pas encore envoyées']];
+function filtreFacture(f, k){
+  return k==='attente' ? !f.annulee && !f.paye : k==='reglees' ? !f.annulee && f.paye : k==='annulees' ? f.annulee : k==='nonenv' ? !f.annulee && !f.envoiLe : true;
+}
+function vFactures(){
+  const ans = annees(), an = UI.factAn==='tout' || ans.includes(UI.factAn) ? UI.factAn : thisYear(), k = FILTRES_FACT.some(([x])=>x===UI.factFiltre) ? UI.factFiltre : 'toutes';
+  const fs = S.factures.filter(f=>(an==='tout' || f.dateEmission.startsWith(an)) && filtreFacture(f,k)).sort((a,b)=>b.numero.localeCompare(a.numero));
+  const q = String(UI.factQ||'');
+  const ligne = f => { const c = client(f.clientId), mail = c && c.email;
+    return `<div class="fl" data-cherche="${esc(sansAccents(`${f.numero} ${f.clientNom} ${c?nomClient(c):''} ${fdate(f.dateSeance)}`))}">
+      <div class="fl-num"><b class="mono">${esc(f.numero)}</b><span class="muted">${fdate(f.dateSeance)} à ${esc(f.heureSeance)}</span></div>
+      <div class="fl-qui"><b>${esc(f.clientNom)}</b><span class="muted">${f.envoiLe?`Envoyée le ${fdate(f.envoiLe)}`:f.annulee?'':mail?'Pas encore envoyée':'Pas d’e-mail dans le dossier'}</span></div>
+      <div class="fl-mont"><span class="cond">${eur(f.montant)}</span>${tag(f)}</div>
+      <div class="fl-act"><button class="btn sm" data-act="pdfFact" data-id="${esc(f.id)}">${ico('down')} PDF</button>${f.annulee?`<button class="btn sm ghost" data-act="pdfAvoir" data-id="${esc(f.id)}">Avoir</button>`:`<button class="btn sm rouge" data-act="envoyerFact" data-id="${esc(f.id)}">Envoyer</button>`}<button class="btn sm ghost" data-act="openFact" data-id="${esc(f.id)}">Ouvrir</button></div>
+    </div>`; };
+  return head({eyebrow:'Comptabilité', titre:'Toutes vos factures', intro:'Retrouvez n’importe quelle facture, téléchargez-la ou envoyez-la au client en un clic.'})
+  + `<div class="sheet"><div class="fact-outils">
+      <input type="search" id="qfact" placeholder="Rechercher un nom, un numéro…" value="${esc(q)}" aria-label="Rechercher une facture">
+      <select id="ffact" aria-label="Quelles factures">${FILTRES_FACT.map(([x,l])=>`<option value="${x}" ${x===k?'selected':''}>${l}</option>`).join('')}</select>
+      <select id="afact" aria-label="Année">${[...ans,'tout'].map(a=>`<option value="${a}" ${a===an?'selected':''}>${a==='tout'?'Toutes les années':a}</option>`).join('')}</select>
+    </div>
+    <p class="muted fact-compte" aria-live="polite"></p>
+    ${fs.length?`<div class="fact-liste">${fs.map(ligne).join('')}</div>`:'<p class="muted">Aucune facture ici.</p>'}
+    <p class="muted fact-aide">«&nbsp;Envoyer&nbsp;» ouvre votre messagerie (Mail, Outlook…) avec la facture en pièce jointe&nbsp;: vous n’avez plus qu’à vérifier le destinataire et cliquer sur Envoyer. Le logiciel n’envoie rien seul sur internet&nbsp;: c’est ce qui protège les données de vos patients.</p>
+  </div>`;
+}
+{ const orig = vCompta; vCompta = function(){
+  if(UI.sub!=='factures') return orig();
+  UI.sub = 'reglements'; let h; try{ h = orig(); } finally { UI.sub = 'factures'; }   // la barre d'onglets, puis l'onglet « Factures »
+  const seg = h.slice(0, h.indexOf('</div>')+6).replace(/aria-selected="true"/g,'aria-selected="false"').replace(/ class="on"/g,' class=""')
+    .replace('aria-selected="false" data-act="go" data-v="factures" class=""', 'aria-selected="true" data-act="go" data-v="factures" class="on"');
+  return seg + vFactures(); }; }
+function filtrerFacturesAffichees(){
+  const q = sansAccents(UI.factQ||''), rows = [...document.querySelectorAll('.fact-liste .fl')];
+  let n = 0; rows.forEach(r=>{ const ok = !q || q.split(' ').every(m=>r.dataset.cherche.includes(m)); r.classList.toggle('hidden', !ok); if(ok) n++; });
+  const c = $('.fact-compte'); if(c) c.textContent = rows.length ? (q ? `${n} sur ${rows.length}` : `${plur(rows.length,'facture')}`) : '';
+}
+document.addEventListener('input', e=>{ if(e.target && e.target.id==='qfact'){ UI.factQ = e.target.value; filtrerFacturesAffichees(); } });
+document.addEventListener('change', e=>{
+  if(!e.target) return;
+  if(e.target.id==='ffact'){ UI.factFiltre = e.target.value; render(); }
+  if(e.target.id==='afact'){ UI.factAn = e.target.value; render(); }
+});
+new MutationObserver(()=>{ if($('.fact-liste') || $('#qfact')) filtrerFacturesAffichees(); }).observe(document.getElementById('app'), {childList:true});
+
+/* ---------- envoi de la facture au client ---------- */
+const emailValide = s => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(s||'').trim());
+function messageFacture(f){
+  return {sujet:`Note d’honoraires ${f.numero}`, corps:`Bonjour,\n\nVeuillez trouver ci-joint la note d’honoraires n° ${f.numero} pour la séance du ${fdate(f.dateSeance)}.\n\nBien cordialement,\n${nomPraticien()||''}`};
+}
+function marquerEnvoyee(f){ f.envoiLe = today(); addLog(`Facture ${f.numero} · envoyée au client`); if(persist()) render(); }
+/** partage du PDF vers la messagerie (pièce jointe) ; sinon : PDF téléchargé + e-mail préparé avec le destinataire */
+function envoyerFacture(f){
+  if(!f || !pdfReady()) return;
+  const c = client(f.clientId), email = c && emailValide(c.email) ? c.email.trim() : '';
+  const {doc, nom} = docFacture(f), {sujet, corps} = messageFacture(f);
+  let fichier = null; try{ fichier = new File([doc.output('blob')], nom, {type:'application/pdf'}); }catch(e){}
+  if(fichier && navigator.canShare && navigator.share && navigator.canShare({files:[fichier]})){
+    navigator.share({files:[fichier], title:sujet, text:corps})
+      .then(()=>{ marquerEnvoyee(f); toast(`Facture ${f.numero} transmise à votre messagerie${email?` : destinataire ${email}`:''}.`); })
+      .catch(err=>{ if(err && err.name==='AbortError') return; envoyerParMail(f, doc, nom, email, sujet, corps); });
+    return;
+  }
+  envoyerParMail(f, doc, nom, email, sujet, corps);
+}
+function envoyerParMail(f, doc, nom, email, sujet, corps){
+  doc.save(nom);
+  const lien = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(sujet)}&body=${encodeURIComponent(corps+`\n\n(Pièce jointe : ${nom})`)}`;
+  setTimeout(()=>{ location.href = lien; }, 300);
+  marquerEnvoyee(f);
+  toast(`PDF téléchargé et e-mail préparé${email?` pour ${email}`:''} : joignez-y « ${nom} » (dossier Téléchargements), puis envoyez.`);
+}
+A.envoyerFact = d => envoyerFacture(facture(d.id));
+/** e-mail saisi dans la fenêtre « C'est enregistré » : gardé dans le dossier, puis envoi */
+A.envoyerFactEmail = (d, el) => {
+  const f = facture(d.id), c = f && client(f.clientId), inp = el && el.closest('.envoi') && el.closest('.envoi').querySelector('input[type=email]');
+  if(!f || !c || !inp) return;
+  if(!emailValide(inp.value)){ inp.focus(); inp.setAttribute('aria-invalid','true'); return toast('Adresse e-mail invalide : par exemple prenom.nom@exemple.fr'); }
+  c.email = inp.value.trim(); if(!persist()) return;
+  envoyerFacture(f);
+};
+const blocEnvoi = f => { const c = client(f.clientId); if(!c || f.annulee) return '';
+  return emailValide(c.email)
+    ? `<div class="envoi"><div><b>Envoyer la facture à ${esc(nomClient(c))}</b><span class="muted">${esc(c.email)}${f.envoiLe?` · déjà envoyée le ${fdate(f.envoiLe)}`:''}</span></div><button class="btn rouge" data-act="envoyerFact" data-id="${esc(f.id)}">Envoyer par e-mail</button></div>`
+    : `<div class="envoi"><div><b>Envoyer la facture à ${esc(nomClient(c))}</b><span class="muted">Son e-mail sera gardé dans son dossier.</span></div><div class="envoi-saisie"><input type="email" placeholder="e-mail du client" aria-label="E-mail du client"><button class="btn rouge" data-act="envoyerFactEmail" data-id="${esc(f.id)}">Envoyer</button></div></div>`; };
+{ const orig = modalAuto; modalAuto = function(f){ orig(f); const a = $('#modal-root .box .actions'); if(a) a.insertAdjacentHTML('beforebegin', blocEnvoi(f)); }; }
+{ const orig = modalFacture; modalFacture = function(id){ orig(id); const f = facture(id), a = $('#modal-root .box .actions'); if(f && a && !f.annulee) a.insertAdjacentHTML('beforeend', `<button class="btn" data-act="envoyerFact" data-id="${esc(f.id)}">Envoyer au client</button>`); }; }
+
 /* ===== VERSION DE DÉMONSTRATION (site de test en ligne) : bandeau, exemples, effacement ===== */
 (function(){
   document.head.insertAdjacentHTML('beforeend', `<style>
@@ -4316,6 +4619,11 @@ A.demoExemples = () => {
       creerFacture({clientId:S.clients[ci].id, dateSeance:d, heureSeance:h, dateEmission:d, montant:ci===3?'70':'60', paye:mode?'on':'', modePaiement:mode, datePaiement:d}); }
     if(typeof demandes==='function' && S.factures.some(f=>f.clientId===S.clients[0].id && f.paye))
       demandes().push({id:uid(), ref:refDemande(), statut:'a_faire', envoyeLe:'', creeLe:new Date().toISOString(), clientId:S.clients[0].id, type:'paiement', demandeLe:today(), note:'Pour la mutuelle', du:debutAn, au:today(), factureId:''});
+    if(typeof fusionnerAgenda==='function') fusionnerAgenda([   // quelques rendez-vous d'agenda : à facturer, annulé, à venir
+      {uid:'demo-1', date:jour(1), heure:'10:00', fin:'10:45', titre:'Sophie BERNARD', annule:false},
+      {uid:'demo-2', date:jour(1), heure:'14:00', fin:'14:45', titre:'Paul Martin', annule:false},
+      {uid:'demo-3', date:jour(2), heure:'16:00', fin:'16:45', titre:'Lucas Petit', annule:true},
+      {uid:'demo-4', date:jour(-1), heure:'11:00', fin:'11:45', titre:'Jeanne LEROY', annule:false}]);
     addLog('Exemples chargés (version de démonstration)');
   }catch(err){ S = JSON.parse(avant); return toast('Impossible de charger les exemples : '+err.message); }
   if(!persist()) return;
