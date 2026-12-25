@@ -1033,7 +1033,9 @@ function normaliser(s, info={}){
   m.ecritures.forEach(e=>{ txt(e,['date','journal','piece','compte','libelle']); e.debit = num(e.debit); e.credit = num(e.credit); });
   m.clients.forEach(c=>txt(c,['id','nom','prenom']));
   if(m.avatars!=null){ if(typeof m.avatars!=='object' || Array.isArray(m.avatars)) m.avatars = {}; else Object.keys(m.avatars).forEach(k=>{ if(typeof m.avatars[k]!=='string' || !/^a[0-9a-z]{1,40}$/.test(m.avatars[k]) || (k!=='moi' && !m.clients.some(c=>c.id===k))) delete m.avatars[k]; }); }
-  m.rdv.forEach(r=>txt(r,['uid','date','heure','fin','titre','factureId','importeLe']));
+  m.rdv.forEach(r=>txt(r,['uid','date','heure','fin','titre','factureId','importeLe'])); m.rdv = m.rdv.filter(r=>r.uid && isDate(r.date) && isTime(r.heure));   // un rendez-vous illisible n'empêche pas de reprendre le reste
+  m.factures.forEach(f=>{ if(f.envoiLe!=null && !isDate(f.envoiLe)) f.envoiLe = ''; }); m.demandes.forEach(x=>{ if(!isDate(x.envoyeLe)) x.envoyeLe = ''; });
+  if(m.refDocs!=null) m.refDocs = Object.fromEntries(Object.entries(typeof m.refDocs==='object' && !Array.isArray(m.refDocs) ? m.refDocs : {}).filter(([an,n])=>/^\d{4}$/.test(an) && Number.isInteger(+n) && +n>=0 && +n<1e6));
   m.demandes.forEach(x=>txt(x,['id','clientId','type','demandeLe','du','au','factureId','note','statut','envoyeLe','ref','creeLe']));
   m.log.forEach(l=>txt(l,['at','texte']));
   if(!m.compteurs || typeof m.compteurs!=='object' || Array.isArray(m.compteurs)) m.compteurs = {};
@@ -1069,7 +1071,7 @@ function nowTime(){ const d=new Date(); return `${pad(d.getHours())}:${pad(d.get
 const thisYear = () => today().slice(0,4);
 const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s||'') && (([a,m,j]) => { const t = new Date(a, m-1, j); return a>=1900 && t.getFullYear()===a && t.getMonth()===m-1 && t.getDate()===j; })(String(s).split('-').map(Number)); // date réelle du calendrier (pas de 30/02)
 const isTime = s => /^\d{2}:\d{2}$/.test(s||'');
-const fdate = d => d ? d.split('-').reverse().join('/') : '';
+const fdate = d => /^\d{4}-\d{2}-\d{2}$/.test(d||'') ? String(d).split('-').reverse().join('/') : '';   // rien d'autre qu'une date n'est affiché
 function fdt(iso){ if(!iso) return ''; const d=new Date(iso); return `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()} à ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
 const fdLocal = iso => iso ? fdt(iso).split(' à ')[0] : '';
 const moisLabel = ym => `${MOIS[+ym.slice(5,7)-1]} ${ym.slice(0,4)}`;
@@ -1086,7 +1088,9 @@ const plur = (n, s, p=s+'s') => `${n} ${n>1?p:s}`;
 /* ---------- aides communes (montants, tri et libellés des clients) ---------- */
 /** montant saisi → nombre : « 60 », « 60,5 », « 60,50 € », « 1 250,00 », « 1.250,00 », « 60.50 » ; NaN si ce n'est pas un montant (lettres, « 1e3 », 3 décimales…) */
 function parseMontant(s){
-  let t = String(s ?? '').replace(/[\s  €]/g,'').replace(/(eur|euros?)$/i,'');
+  let t = String(s ?? '').replace(/\s+/g,' ').trim().replace(/^€ ?/,'').replace(/ ?(€|eur|euros?)$/i,'').replace(/ ?([.,]) ?/g,'$1');
+  t = t.replace(/^(\d[\d ]*?) ?€ ?(\d{2})$/, '$1,$2');                                  // « 60€50 »
+  if(/^\d{1,3}( \d{3})+([.,]\d+)?$/.test(t)) t = t.replace(/ /g,'');                    // l'espace ne sépare que les milliers : « 60 50 » n'est pas 6 050
   if(t.includes(',') && t.includes('.')) t = t.replace(/\./g,'');
   t = t.replace(',', '.');
   return /^\d+(\.\d{1,2})?$/.test(t) ? round2(t) : NaN;
@@ -1388,7 +1392,7 @@ function head({eyebrow='',titre,intro='',actions=''}){
 }
 function tag(f){
   if(f.annulee) return `<span class="tag off"><span><s>Annulée</s> · ${esc(avoirOf(f).numero)}</span></span>`;
-  if(f.paye){ const m = MODES[f.modePaiement]?.l; return `<span class="tag ok">Réglée${m?' · '+esc(m):''}</span>`; }
+  if(f.paye){ const m = f.modePaiement==='avoir' && f.remplace ? 'Paiement reporté' : MODES[f.modePaiement]?.l; return `<span class="tag ok">Réglée${m?' · '+esc(m):''}</span>`; }
   return f.creditImpute ? `<span class="tag wait">À encaisser · reste ${esc(eur(resteDu(f)))}</span>` : '<span class="tag wait">À encaisser</span>';
 }
 function periodeSelect(key){
@@ -1433,7 +1437,7 @@ function vAccueil(){
   const rappel = declaration ? ` Pensez à votre déclaration URSSAF avant le ${fdate(lim)}.` : '';
   return head({eyebrow:`${JOURS[d.getDay()]} ${d.getDate()===1?'1er':d.getDate()} ${MOIS[d.getMonth()]} ${d.getFullYear()}`,
       titre:`Bonjour${prenom?' '+esc(prenom):''},`,
-      intro: manque.length ? 'Trois petites étapes, et votre cabinet est prêt.'
+      intro: manque.length ? (S.factures.length || S.clients.length ? 'Il manque des informations pour faire vos factures\u00a0: complétez-les ci-dessous.' : 'Trois petites étapes, et votre cabinet est prêt.')
         : attente.length ? `Vous avez ${joindreEt(attente)}.${rappel || (aSauver ? '' : ' Tout le reste est à jour.')}`
         : rappel ? `Vos comptes sont <em>à jour</em>.${rappel}`
         : `Tout est <em>${S.factures.length?'à jour':'prêt'}</em>. Enregistrez une séance\u00a0: la facture et la compta se font toutes seules.`,
@@ -1448,7 +1452,7 @@ function vAccueil(){
       <button type="button" class="kpi k1" data-act="recettesTrimestre" data-v="${an}"><span class="l">Encaissé en ${an}</span><div class="v cond">${eur(sum(recAn,'montant'))}</div></button>
       <button type="button" class="kpi k2" data-act="recettesTrimestre" data-v="${tq}"><span class="l">Encaissé ce trimestre</span><div class="v cond">${eur(sum(recT,'montant'))}</div></button>
       <button type="button" class="kpi k3" data-act="go" data-v="reglements"><span class="l">Reste à encaisser</span><div class="v cond">${eur(totalDu)}</div></button>
-      <button type="button" class="kpi k4" data-act="go" data-v="seances"><span class="l">Séances en ${MOIS[d.getMonth()]}</span><div class="v cond">${actives.filter(f=>f.dateSeance.startsWith(ym)).length}</div></button>
+      <button type="button" class="kpi k4" data-act="voirSeances"><span class="l">Séances en ${MOIS[d.getMonth()]}</span><div class="v cond">${actives.filter(f=>f.dateSeance.startsWith(ym)).length}</div></button>
     </div>` : '')
     + (S.log.length ? pli('journal', `<h2 class="cond">Historique</h2><span class="muted">tout ce que le logiciel a fait pour vous</span>`, `<div class="log">${logs.map(l=>`<div><span class="when">${fdt(l.at)}</span><span>${esc(l.texte)}</span></div>`).join('')}</div>
       ${S.log.length>8?`<div class="actions"><button class="btn sm ghost" data-act="toggleLog">${UI.logAll?'Réduire':`Voir tout (${S.log.length})`}</button></div>`:''}`, 'sheet') : '');
@@ -1499,7 +1503,7 @@ function vDossier(c){
   + head({eyebrow:`Dossier créé le ${esc(fdLocal(c.creeLe))}`, titre:esc(nomClient(c)),
       intro:`${plur(act.length,'séance')} · ${eur(sum(act,'montant'))} facturés · <em>${eur(act.filter(f=>!f.paye).reduce((t,f)=>t+resteDu(f),0))} dû</em>${cr>0?` · crédit disponible ${eur(cr)}`:''}`,
       actions:`<button class="btn rouge" data-act="newSeance" data-id="${id}">${ico('plus')} Nouvelle séance</button><button class="btn" data-act="pdfClient" data-id="${id}">${ico('down')} PDF du dossier</button>${cr>0?`<button class="btn ghost" data-act="rembCredit" data-id="${id}">Rembourser le crédit (${eur(cr)})</button>`:''}`})
-  + `<div class="sheet"><h2 class="cond">Séances <small>les plus récentes d’abord</small></h2>${c.tel||c.email?`<p class="contact">${c.tel?`<a href="tel:${esc(String(c.tel).replace(/[^\d+]/g,''))}">${esc(c.tel)}</a>`:''}${c.email?`<a href="mailto:${esc(encodeURIComponent(c.email).replace(/%40/g,'@'))}">${esc(c.email)}</a>`:''}</p>`:''}${tableFactures([...fs].reverse().slice(0,8),false)}${fs.length>8?pli('anciennes', `Voir les ${fs.length-8} plus anciennes`, tableFactures([...fs].reverse().slice(8),false)):''}</div>
+  + `<div class="sheet"><h2 class="cond">Séances <small>les plus récentes d’abord</small></h2>${c.tel||c.email?`<p class="contact">${c.tel?`<a href="tel:${esc(String(c.tel).replace(/[^\d+]/g,''))}">${esc(c.tel)}</a>`:''}${c.email?`<a href="mailto:${esc(encodeURIComponent(c.email).replace(/%40/g,'@'))}">${esc(c.email)}</a>`:''}</p>`:''}${tableFactures([...fs].reverse().slice(0,8),false)}${fs.length>8?pli('anciennes', fs.length===9 ? 'Voir la plus ancienne' : `Voir les ${fs.length-8} plus anciennes`, tableFactures([...fs].reverse().slice(8),false)):''}</div>
   ${blocDemandes(c.id)}
   ${blocPatientsClient(c)}
   ${rbs.length?`<div class="sheet"><h2 class="cond">Remboursements de crédit</h2><div class="tablewrap cq"><table class="rbc"><thead><tr><th>Remboursé le</th><th class="c-piece">Pièce</th><th>Mode</th><th class="num">Montant</th><th></th></tr></thead><tbody>
@@ -1997,7 +2001,7 @@ function docFacture(f, o={}){
       .concat(f.creditImpute>0 && !f.paye && !f.annulee ? [[T('Déjà réglé'),R(eurT(-f.creditImpute))],   // ce que le patient doit encore payer, bien visible
         [{content:T('RESTE À PAYER'),_fort:true,_fond:C.lavandeL,styles:{fontStyle:'bold',fontSize:11,lineWidth:0,textColor:C.lavande}},R(eurT(resteDu(f)),{fontStyle:'bold',fontSize:11,textColor:C.lavande,lineWidth:0})]] : []),
     styles:{...TBL().styles,fontSize:9.5,cellPadding:2.4}});
-  y = Math.min(endY(doc)+14, f.annulee ? 238 : 250);
+  y = endY(doc)+14; { const lim = f.annulee ? 238 : 250; if(y > lim+6){ doc.addPage(); y = 24; } else y = Math.min(y, lim); }   // plus de place sous le total : page suivante
   if(f.annulee){
     doc.setFont('helvetica','bold'); doc.setFontSize(10);
     const ann = doc.splitTextToSize(T(texteAnnulation(f)), 172);
@@ -2029,8 +2033,9 @@ function docFacture(f, o={}){
       doc.setFont('helvetica','bold'); doc.setFontSize(6.8); doc.setTextColor(...C.lavande); doc.text(T('EN ATTENTE DE RÈGLEMENT'), 20, y-1.4);
     }
   }
+  for(let i=1, n=doc.internal.getNumberOfPages(); i<=n; i++){ doc.setPage(i);   // sur chaque page
   if(dup && !f.annulee) filigranePdf(doc, 'DUPLICATA', 78, C.lavande);
-  if(f.annulee) filigranePdf(doc, 'ANNULÉE', 84, C.rouge);
+  if(f.annulee) filigranePdf(doc, 'ANNULÉE', 84, C.rouge); }
   mentions(doc, `Horodatage de saisie\u00a0: ${fdt(f.creeLe)}.${dup?` Duplicata établi le ${fdate(today())}.`:''}`);
   return pdfFinish(doc, `Facture_${f.numero}_${slug(f.clientNom)||'client'}${dup?'_duplicata':''}.pdf`);
 }
@@ -2047,7 +2052,7 @@ function docAvoir(f){
   doc.autoTable({...TBL(), startY:y, margin:{left:120,right:14}, alternateRowStyles:{},
     body:[[T('Total HT'),R(eurT(-f.montant))],['TVA',R(eurT(0))],[{content:'TOTAL TTC',_fort:true,styles:{fontStyle:'bold',fontSize:11,lineWidth:0}},R(eurT(-f.montant),{fontStyle:'bold',fontSize:11,textColor:C.accentF,lineWidth:0})]],
     styles:{...TBL().styles,fontSize:9.5,cellPadding:2.4}});
-  y = Math.min(endY(doc)+14, 250);
+  y = endY(doc)+14; if(y > 256){ doc.addPage(); y = 24; } else y = Math.min(y, 250);
   const fsI = 9.5*172/182;   // texte dans le cadre (172 mm) : mêmes fins de ligne qu'à 9,5 pt sur 182 mm
   doc.setFont('helvetica','normal'); doc.setFontSize(fsI); doc.setTextColor(...C.encre);
   // ce que devient l'argent (reporté, remboursé, gardé en avoir), montants compris. Dans la phrase, « euros » en toutes lettres :
@@ -2309,7 +2314,8 @@ const A = {
     // droit à l'effacement : le nom disparaît aussi du journal (et donc des prochaines sauvegardes)
     S.log.forEach(l=>{ if(l.clientId ? l.clientId===c.id : (l.texte===`Dossier créé · ${n}` || l.texte===`Dossier supprimé · ${n}`)){ l.texte = String(l.texte).replace(/ · .*$/,' · nom effacé'); delete l.clientId; } });
     addLog('Dossier supprimé · nom effacé'); if(!persist()) return;
-    if(STO.mode==='idb') stoFileVide().then(r=>{ if(r==='erreur') return; let l = null; try{ l = localStorage.getItem(KEY); }catch(e){} if(l && stoCopie(l) && stoLocalConnu(l)) stoMarquer(S); });   // la copie de secours aussi UI.client=null; render(); toast('Dossier supprimé');
+    if(STO.mode==='idb') stoFileVide().then(r=>{ if(r==='erreur') return; let l = null; try{ l = localStorage.getItem(KEY); }catch(e){} if(l && stoCopie(l) && stoLocalConnu(l)) stoMarquer(S); });   // la copie de secours aussi
+    UI.client=null; render(); window.scrollTo(0,0); toast('Dossier supprimé');
   },
   pdfFact: d => { if(pdfReady()) save1(docFacture(facture(d.id))); },
   pdfAvoir: d => { if(pdfReady()) save1(docAvoir(facture(d.id))); },
@@ -2540,6 +2546,7 @@ function stoEcrire(texte, fin){
     else if(motif==='erreur') console.warn('Enregistrement refusé par le navigateur :', err);
     STO.dernier = motif; fin(motif, json); stoSuite();
   };
+  let relance = false;
   const ecrire = db => {
     try{
       const tx = db.transaction('etat', 'readwrite'), st = tx.objectStore('etat'), g = st.get(KEY);
@@ -2553,7 +2560,11 @@ function stoEcrire(texte, fin){
       };
       tx.oncomplete = () => { motif = 'ok'; termine(); };
       tx.onabort = () => termine(tx.error);
-    }catch(err){ termine(err); }
+    }catch(err){   // connexion perdue : on la rouvre une fois ; l'échec n'est jamais annoncé avant la fin de l'action en cours
+      if(relance) return void setTimeout(()=>termine(err), 0);
+      relance = true; if(STO.db===db) STO.db = null; try{ db.close(); }catch(e){}
+      stoBase().then(ecrire, termine);
+    }
   };
   if(STO.db) ecrire(STO.db); else stoBase().then(ecrire, termine);
 }
@@ -2582,7 +2593,7 @@ document.addEventListener('submit', e=>{ const box = e.target.closest && e.targe
   champs:[...e.target.elements].filter(x=>x.name).map(x=>({name:x.name, value:x.value, checked:x.checked, coche:/^(checkbox|radio)$/.test(x.type)}))}; }, true);
 function stoReprendreSaisie(){
   const s = STO.saisie, box = $('#modal-root .box'); STO.saisie = null;
-  if(!s || Date.now()-s.t > 3000 || (box && box.querySelector('form'))) return;   // une autre saisie est ouverte : on n'y touche pas
+  if(!s || Date.now()-s.t > 10000 || (box && box.querySelector('form'))) return;   // une autre saisie est ouverte : on n'y touche pas
   if(box) box.innerHTML = s.html; else openModal(s.html);
   const f = $('#modal-root form'); if(!f) return;
   s.champs.forEach(c=>{ const x = [...f.elements].find(e=>e.name===c.name && (!c.coche || e.value===c.value)); if(x){ if(c.coche) x.checked = c.checked; else x.value = c.value; } });
@@ -2773,6 +2784,7 @@ async function boot(){
       }
       else if(stoMarqueur(local)){ STO.bloque = STO.mode==='idb' ? 'introuvable' : 'indisponible'; if(STO.bloque==='introuvable' && stoCopie(local)) STO.brut = local; }   // copie de la mise à jour : proposée au téléchargement
       else if(STO.mode==='local' && local==null && stoDejaUtilise()) STO.bloque = 'indisponible';   // des données existent mais la base ne s'ouvre pas : surtout pas un cabinet vide
+      else if(STO.mode==='idb' && rec===undefined && local==null && stoDejaUtilise()) STO.bloque = 'introuvable';   // la base a été effacée : on le dit, on ne repart pas d'un cabinet vide
       else if(local==null || STO.mode==='idb') etat = defaultState();
       else{ etat = load(local, info); if(etat) STO.taille = local.length; else await stoIllisible(local, 'texte enregistré illisible ou de format inconnu'); }
     }
@@ -2881,7 +2893,7 @@ function validerSauvegarde(d){
     if(!vide(e.clientId) && !idsC.has(e.clientId)) return `${q} renvoie à un dossier client absent du fichier`;
     if(e.type!=null && !(typeof e.type==='string' && /^[a-z]+$/i.test(e.type))) return `${q} a un type inconnu`;
   }
-  if(d.compteurs!=null && !(obj(d.compteurs) && Object.entries(d.compteurs).every(([an,n])=>/^\d{4}$/.test(an) && nb(n)))) return 'les compteurs de numérotation des factures sont illisibles';
+  if(d.compteurs!=null && !(obj(d.compteurs) && Object.entries(d.compteurs).every(([an,n])=>/^\d{4}$/.test(an) && nb(n) && Number.isInteger(+n) && +n>=0 && +n<1e6))) return 'les compteurs de numérotation des factures sont illisibles';
   if(d.demandes!=null){   // documents administratifs demandés par les clients
     if(!Array.isArray(d.demandes)) return 'la liste des documents demandés par les clients est illisible';
     const vusD = new Set();
@@ -2895,7 +2907,7 @@ function validerSauvegarde(d){
       if(x.type==='duplicata' ? !idsF.has(x.factureId) : !(isDate(x.du) && isDate(x.au) && x.du<=x.au)) return `${q} a une période ou une facture invalide`;
     }
   }
-  if(d.rdv!=null && !(Array.isArray(d.rdv) && d.rdv.every(r=>obj(r) && typeof r.uid==='string' && isDate(r.date) && isTime(r.heure)))) return 'les rendez-vous de l’agenda importé sont illisibles';
+  if(d.rdv!=null && !Array.isArray(d.rdv)) return 'les rendez-vous de l’agenda importé sont illisibles';
   if(d.log!=null && !Array.isArray(d.log)) return 'le journal des automatismes est illisible';
   if(d.derniereSauvegarde!=null && typeof d.derniereSauvegarde!=='string') return 'la date de la sauvegarde est illisible';
   return '';
@@ -2943,11 +2955,21 @@ async function stoImporter(fichier){
   const maxi = x => { const r = {}; x.factures.forEach(f=>{ const an = f.numero.slice(0,4); r[an] = Math.max(r[an]||0, +f.numero.slice(5)||0); }); Object.entries(x.compteurs||{}).forEach(([an,n])=>{ r[an] = Math.max(r[an]||0, +n||0); }); return r; };
   const avant = maxi(S), apres = maxi(m), sauts = Object.keys(avant).filter(an=>avant[an] > (apres[an]||0)).sort();
   sauts.forEach(an=>{ m.compteurs[an] = avant[an]; });
-  if(fP.length || cP || eP){
+  const refs = x => { const r = {...(x.refDocs||{})}; (x.demandes||[]).forEach(q=>{ const k = /^DOC-(\d{4})-(\d+)$/.exec(q.ref||''); if(k) r[k[1]] = Math.max(+r[k[1]]||0, +k[2]); }); return r; };   // références de documents : jamais réutilisées non plus
+  const rS = refs(S), rM = refs(m); m.refDocs = rM; Object.keys(rS).forEach(an=>{ rM[an] = Math.max(+rM[an]||0, +rS[an]||0); });
+  const parNum = new Map(m.factures.map(f=>[f.numero, f])), parC = new Map(m.clients.map(c=>[c.id, c])), idsD = new Set(m.demandes.map(x=>x.id));
+  const fR = S.factures.filter(f=>parNum.has(f.numero) && parNum.get(f.numero).id!==f.id).map(f=>f.numero).sort(), dP = S.demandes.filter(x=>!idsD.has(x.id)).length;
+  const cM = S.clients.filter(c=>{ const n = parC.get(c.id); return n && [...new Set([...Object.keys(c), ...Object.keys(n)])].some(k=>JSON.stringify(c[k]||'')!==JSON.stringify(n[k]||'')); });
+  const rP = !!(S.praticien.nom && Object.keys(S.praticien).some(k=>String(S.praticien[k]||'')!==String(m.praticien[k]||'')));
+  if(fP.length || fR.length || cP || cM.length || dP || eP || rP){
     const pertes = [fP.length && `– ${plur(fP.length,'facture déjà émise','factures déjà émises')}\u00a0: ${fP.slice(0,6).join(', ')}${fP.length>6?'…':''}`,
+      fR.length && `– ${plur(fR.length,'facture','factures')} dont le numéro désigne une autre facture dans la sauvegarde\u00a0: ${fR.slice(0,6).join(', ')}${fR.length>6?'…':''}`,
+      cM.length && `– les fiches de ${cM.slice(0,3).map(nomClient).join(', ')}${cM.length>3?` et ${plur(cM.length-3,'autre')}`:''}, différentes dans la sauvegarde`,
+      rP && '– vos réglages (tarif, IBAN, coordonnées…), différents dans la sauvegarde',
+      dP && `– ${plur(dP,'demande de document','demandes de documents')}`,
       cP && `– ${plur(cP,'dossier client','dossiers clients')}`, eP && `– ${plur(eP,'écriture comptable','écritures comptables')} (règlements, avoirs…)`].filter(Boolean);
     const suite = sauts.map(an=>`${an}-${String(avant[an]+1).padStart(4,'0')}`);
-    if(!confirm(`Attention\u00a0: ces données actuelles ne sont pas dans la sauvegarde et seront perdues\u00a0:\n${pertes.join('\n')}\n\nPour les garder, cliquez sur Annuler, puis exportez d’abord vos données actuelles (Réglages › Exporter la sauvegarde).${suite.length?`\nLes numéros déjà émis ne seront pas réutilisés (${suite.length>1?'prochains numéros':'prochain numéro'}\u00a0: ${suite.join(', ')}).`:''}\n\nRemplacer quand même\u00a0?`))
+    if(!confirm(`Attention\u00a0: ces données actuelles ne sont pas dans la sauvegarde, ou y sont différentes, et seront perdues\u00a0:\n${pertes.join('\n')}\n\nPour les garder, cliquez sur Annuler, puis exportez d’abord vos données actuelles (Réglages › Exporter la sauvegarde).${suite.length?`\nLes numéros déjà émis ne seront pas réutilisés (${suite.length>1?'prochains numéros':'prochain numéro'}\u00a0: ${suite.join(', ')}).`:''}\n\nRemplacer quand même\u00a0?`))
       return toast('Import annulé\u00a0: rien n’a été modifié.');
   }
   m.log.unshift({at:new Date().toISOString(), texte:`Sauvegarde importée · ${resume(m)}`}); if(m.log.length>500) m.log.length = 500;
@@ -3138,6 +3160,8 @@ document.addEventListener('click', e=>{   // phase de capture : avant le délég
 window.addEventListener('beforeunload', e=>{ if($('#fprat[data-dirty]')){ e.preventDefault(); e.returnValue = ''; } });
 /* ---------- actions ---------- */
 A.ouvrirImport = () => { const i = $('#import'); if(i){ i.value = ''; i.click(); } };
+A.voirSeances = () => { closeModal(); UI.anSeances = null; go('seances'); };
+A.voirFactures = () => { closeModal(); UI.factQ = ''; UI.factFiltre = 'toutes'; UI.factAn = thisYear(); go('factures'); };
 A.recettesTrimestre = d => { closeModal(); UI.perRec = d.v; go('recettes'); };
 
 /** tarif enregistré → valeur à proposer dans « Montant » (« 70 € » → « 70 », 60.5 → « 60,50 ») ; inchangé s'il est illisible */
@@ -3230,9 +3254,10 @@ function reouvrirSeance(){
     if(!base && sel && [...sel.options].some(o=>o.value===v.clientId)){ sel.value = v.clientId; sel.dispatchEvent(new Event('change', {bubbles:true})); }
     Object.entries(v).forEach(([k,val]) => {
       if(k==='clientId' || k==='paye') return;
+      if(k==='rdvUid') return lierRdv(form, val);
       const el = form.querySelector(`[name="${k}"]:not([type=hidden])`); if(!el) return;
       if(el.tagName==='SELECT' && ![...el.options].some(o=>o.value===val)) return;
-      el.value = val;
+      if(el.type==='checkbox') el.checked = true; else el.value = val;
     });
     const pc = form.querySelector('[name=paye]'); if(pc && !base){ pc.checked = v.paye==='on'; pc.dispatchEvent(new Event('change', {bubbles:true})); }
     const de = form.querySelector('[name=dateEmission]'); if(de) de.dispatchEvent(new Event('change', {bubbles:true}));
@@ -3413,10 +3438,10 @@ A.unrembc = d => {
 };
 /** ENC-19 : cliquer, toucher ou modifier la date de remboursement choisit « J'ai remboursé … » (passer dessus au clavier ne change rien) */
 function choisirRemboursement(e){
-  const el = e.target; if(!el || el.name!=='dateRemb' || !el.form || el.form.id!=='fannul') return;
+  const el = e.target; if(!el || !['dateRemb','modeRemb'].includes(el.name) || !el.form || el.form.id!=='fannul' || (el.name==='modeRemb' && e.type!=='change')) return;
   const r = el.form.querySelector('[name=remb][value=oui]'); if(r && !r.checked) r.checked = true;
 }
-['pointerdown','input','change'].forEach(t=>document.addEventListener(t, choisirRemboursement, true));
+['click','input','change'].forEach(t=>document.addEventListener(t, choisirRemboursement, true));   // pas « pointerdown » : faire défiler la page au doigt ne choisit rien
 
 UI.q = UI.q || ''; UI.scrollClients = 0; UI.noteClient = null; // recherche et position de la liste des clients, note après un changement de nom
 const MSG_TARIF_CLIENT = 'Tarif habituel\u00a0: indiquez un montant, par exemple 65 ou 65,50 (ou laissez la case vide).';
@@ -3592,6 +3617,7 @@ function puceFacture(){
 /* ---------- fenêtres : focus à l'ouverture, nom accessible, Tab gardé dans la fenêtre, focus rendu à la fermeture ---------- */
 function modaleFocusables(box){
   const l = [...box.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex]')]
+    .filter(el => { const d = el.closest('details:not([open])'); return !d || (el.tagName==='SUMMARY' && el.parentElement===d && !d.parentElement.closest('details:not([open])')); })   // rien dans un bloc replié
     .filter(el => !el.disabled && el.tabIndex>=0 && el.type!=='hidden' && el.getClientRects().length && getComputedStyle(el).visibility!=='hidden');
   const radio = el => l.filter(x => x.type==='radio' && x.name===el.name && x.form===el.form);
   return l.filter(el => el.type!=='radio' || !el.name || el===(radio(el).find(x=>x.checked) || radio(el)[0])); // un seul arrêt par groupe de boutons radio
@@ -3927,8 +3953,8 @@ F.fdemande = form => {
   S.log.unshift({at:new Date().toISOString(), texte:`${ancien?'Demande modifiée':'Demande notée'} · ${DEMANDES[x.type].l} ${x.ref} · ${nomClient(c)}`, clientId:c.id}); if(S.log.length>500) S.log.length = 500;
   if(!persist()) return;
   closeModal(); render();
-  if(faire==='pdf' && pdfReady()){ save1(docDemande(x)); toast(`${DEMANDES[x.type].l} créée. Envoyez-la au client, puis cliquez « Marquer envoyé ».`); }
-  else toast('Demande notée : elle apparaît dans « À faire » sur l’Accueil.');
+  if(faire==='pdf' && pdfReady()){ save1(docDemande(x)); { const e = x.type==='duplicata' ? '' : 'e', le = e ? 'la' : 'le'; toast(x.statut==='envoye' ? `${DEMANDES[x.type].l} créé${e}. Renvoyez-${le} au client si besoin.` : `${DEMANDES[x.type].l} créé${e}. Envoyez-${le} au client, puis cliquez « Marquer envoyé ».`); } }
+  else toast(x.statut==='envoye' ? 'Demande modifiée. Elle reste notée comme envoyée.' : ancien ? 'Demande modifiée.' : 'Demande notée : elle apparaît dans « À faire » sur l’Accueil.');
 };
 A.newDemande = d => modalDemande(d.id||null);
 A.editDemande = d => { const x = demande(d.id); if(x) modalDemande(x.clientId, x.id); };
@@ -4485,7 +4511,7 @@ function lireIcs(txt){
   const local = t => ({date:`${t.getFullYear()}-${pad(t.getMonth()+1)}-${pad(t.getDate())}`, heure:`${pad(t.getHours())}:${pad(t.getMinutes())}`});
   const quand = brut => {   // 20261130T104500 (heure du cabinet) | 20261130T094500Z (temps universel) | 20261130 (journée)
     const m = String(brut).trim().match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/);
-    if(!m) return null;
+    if(!m || !isDate(`${m[1]}-${m[2]}-${m[3]}`) || +(m[4]||0)>23 || +(m[5]||0)>59) return null;   // 31 novembre, 25 h…
     if(!m[4]) return {journee:true, date:`${m[1]}-${m[2]}-${m[3]}`, heure:''};
     if(m[7]) return {...local(new Date(Date.UTC(+m[1], +m[2]-1, +m[3], +m[4], +m[5]))), utc:[+m[1], +m[2]-1, +m[3], +m[4], +m[5]]};
     return {date:`${m[1]}-${m[2]}-${m[3]}`, heure:`${m[4]}:${m[5]}`};
@@ -4529,7 +4555,7 @@ function icsRepetitions(e, quand, local){
   const R = Object.fromEntries(e.rrule.toUpperCase().split(';').map(x=>x.split('='))), pas = Math.max(1, parseInt(R.INTERVAL,10)||1), J = ['SU','MO','TU','WE','TH','FR','SA'];
   if(!['DAILY','WEEKLY','MONTHLY','YEARLY'].includes(R.FREQ) || R.BYSETPOS && R.FREQ!=='MONTHLY') return null;
   const [a,m,j,h,mi] = e.debut.utc || [...e.debut.date.split('-').map((x,i)=>+x-(i===1?1:0)), ...e.debut.heure.split(':').map(Number)];
-  const max = R.COUNT ? parseInt(R.COUNT,10) : Infinity, u = R.UNTIL ? quand(R.UNTIL) : null, jours = (R.BYDAY||'').split(',').filter(Boolean).map(x=>{ const y = x.match(/^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/); return y ? {n:+y[1]||0, j:J.indexOf(y[2])} : null; });
+  const max = R.COUNT ? parseInt(R.COUNT,10) : Infinity, u = R.UNTIL ? quand(R.UNTIL) || {date:R.UNTIL.replace(/^(\d{4})(\d{2})(\d{2}).*$/,'$1-$2-$3'), heure:''} : null, jours = (R.BYDAY||'').split(',').filter(Boolean).map(x=>{ const y = x.match(/^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/); return y ? {n:+y[1]||0, j:J.indexOf(y[2])} : null; });
   if(jours.includes(null)) return null;
   const mois = (R.BYMONTH||'').split(',').filter(Boolean).map(x=>+x-1), bmd = (R.BYMONTHDAY||'').split(',').filter(Boolean).map(Number);
   const deb = dateDecalee(-AGENDA_PASSE), fin = dateDecalee(AGENDA_FUTUR), D = (y,mm,d) => new Date(Date.UTC(y,mm,d)), depart = D(a,m,j).getTime(), out = [];
@@ -4567,10 +4593,25 @@ function clientsDuRdv(r){
   const t = ' '+sansAccents(r.titre)+' ';
   return S.clients.filter(c=>{ const n = sansAccents(c.nom), p = sansAccents(c.prenom); return n && p && t.includes(' '+n+' ') && t.includes(' '+p+' '); });
 }
-/** nom et prénom devinés depuis le titre (« Sophie BERNARD », « RDV - BERNARD Sophie (consultation) ») */
+/** nom et prénom devinés depuis le titre (« Sophie BERNARD », « Mme BERNARD Sophie - Consultation de suivi », « RDV : Sophie BERNARD (née le…) ») */
+const RDV_MOTIF = /^(rdv|rendez ?vous|rendez|vous|(tele)?consult(ation)?s?|seances?|psy|psycho(logie|logue|logique)?s?|(psycho)?therap(ie|eute|eutique)s?|suivis?|bilans?|premiere?s?|1ere?|1er|entretiens?|visio|visio ?(conference|consultation)s?|presentiel|cabinet|domicile|enfants?|adultes?|ados?|adolescents?|couples?|famille|familiale?s?|patiente?s?|nouveau|nouvelle|urgence|tel|telephone|minutes?|mn)$/;
 function nomDuRdv(r){
-  let t = String(r.titre||'').replace(/\(.*?\)|\[.*?\]/g,' ').replace(/^\s*(rdv|rendez-vous|consultation|séance|seance|psy)\s*[:\-–·]?\s*/i,'').replace(/\s*[:\-–·]\s*(consultation|séance|seance|première.*|premiere.*|suivi.*)$/i,'').replace(/\s+/g,' ').trim();
-  const mots = t.split(' ').filter(Boolean); if(mots.length<2) return {nom:t, prenom:''};
+  let t = String(r.titre||''), avant; do{ avant = t; t = t.replace(/\([^()]*\)|\[[^\[\]]*\]/g,' '); }while(t!==avant);
+  t = t.replace(/\S+@\S+/g,' ').replace(/(?:\+\d{1,3}|\b0)[\d\s.]{8,}\d/g,' ').replace(/\b\d{1,4}[\/.]\d{1,2}([\/.]\d{2,4})?\b/g,' ').replace(/\b\d+\s*(mins?|mn|h|€|ans?)\b/gi,' ');
+  t = t.split(/\s+/).map(m=>{ const k = m.split('-'), est = x => RDV_MOTIF.test(sansAccents(x)); if(k.length<2 || est(m)) return m;   // « RDV-Jean », « Dupont-suivi »
+    return est(k[0]) ? k[0]+' - '+k.slice(1).join('-') : est(k.at(-1)) ? k.slice(0,-1).join('-')+' - '+k.at(-1) : m; }).join(' ');
+  const motif = m => RDV_MOTIF.test(sansAccents(m)), decoupe = s => s.split(/\s+/).map(m=>m.replace(/^[,;.()]+|[,;()]+$/g,'')).filter(m=>/\p{L}/u.test(m));
+  const parts = t.split(/\s+[-–—·|\/]+\s+|\s*[:;|]\s*|,\s+/).map(decoupe).filter(p=>p.length);
+  // « BERNARD, Marie Claire » : le nom est avant la virgule
+  const civil = /^(m|mr|mme|mlle|mrs|monsieur|madame|mademoiselle|dr|docteur)\.?$/i;
+  for(const seg of t.split(/\s+[-–—·|\/]+\s+|\s*[:;|]\s*/)){ const [a,b] = seg.split(/,\s*/).map(decoupe).filter(p=>p.length); if(!a || !b) continue; while(a.length && civil.test(a[0])) a.shift();
+    if(a.length && !a.some(motif) && !b.some(motif) && b.length<=3 && (a.length===1 || a.every(m=>m===m.toUpperCase()) || /^(de|du|des|le|la|van|von|el|ben)$/i.test(a[0]))) return {nom:a.join(' '), prenom:b.join(' ')}; }
+  // d'abord un morceau sans mot de motif (de préférence deux mots : « Zoom : Jean DUPONT ») ; sinon le premier, débarrassé de ces mots
+  let mots = parts.find(p=>p.length>1 && !p.some(motif)) || parts.find(p=>!p.some(motif)) || (()=>{ const p = parts.find(p=>p.some(m=>!motif(m) && !/^(de|du|des|la|le|les|en|et|pour|avec|au|à)$/i.test(m))) || []; const l = p.slice(); while(l.length && (motif(l[0]) || /^(de|du|des|la|les|en|et|pour|avec|au|à)$/.test(l[0]))) l.shift(); const i = l.findIndex(motif); return i>0 ? l.slice(0,i) : l; })();
+  while(mots.length && civil.test(mots[0])) mots = mots.slice(1);
+  if(parts.length>1 && mots.length===1){ const i = parts.findIndex(p=>p.includes(mots[0])), s = parts[i+1]; if(s && s.length===1 && !motif(s[0])) mots = [mots[0], s[0]]; }   // « BERNARD, Sophie »
+  if(!mots.length) return {nom:'', prenom:''};
+  if(mots.length<2) return {nom:mots[0], prenom:''};
   const maj = mots.filter(m=>m.length>1 && m===m.toUpperCase() && /\p{L}/u.test(m));
   if(maj.length && maj.length<mots.length) return {nom:maj.join(' '), prenom:mots.filter(m=>!maj.includes(m)).join(' ')};
   return {prenom:mots[0], nom:mots.slice(1).join(' ')};
@@ -4580,7 +4621,7 @@ const minutes = h => { const [a,b] = String(h||'').split(':').map(Number); retur
 function factureDuRdv(r){
   const f0 = r.factureId && facture(r.factureId); if(f0 && !f0.annulee) return f0;
   const cs = clientsDuRdv(r).map(c=>c.id);
-  return S.factures.find(f=>!f.annulee && f.dateSeance===r.date && Math.abs(minutes(f.heureSeance)-minutes(r.heure))<=30 && cs.includes(f.clientId)) || null;
+  return S.factures.find(f=>!f.annulee && f.dateSeance===r.date && Math.abs(minutes(f.heureSeance)-minutes(r.heure))<=30 && cs.includes(f.clientId) && !rdvs().some(x=>x!==r && x.factureId===f.id && x.heure!==r.heure && x.parti===false && (!x.annule || estAbsence(f)))) || null;   // sauf si elle est celle d'un autre rendez-vous toujours à l'agenda
 }
 const etatRdv = r => factureDuRdv(r) ? 'facture' : r.ignore ? 'ignore' : r.annule ? 'annule' : r.date > today() || (r.date===today() && r.heure > nowTime()) ? 'avenir' : 'afacturer';
 const rdvAFacturer = () => rdvs().filter(r=>etatRdv(r)==='afacturer');
@@ -4600,6 +4641,7 @@ function fusionnerAgenda(evs, {complet=false}={}){
   // rendez-vous disparus de l'agenda (dans la période couverte par le fichier) : annulés, sauf s'ils sont déjà facturés
   if(dans.length){
     const min = dans.reduce((m,e)=>e.date<m?e.date:m, fin), max = complet ? fin : dans.reduce((m,e)=>e.date>m?e.date:m, deb);   // lien relu en entier : un rendez-vous à venir qui n'y est plus a été annulé, même si c'était le dernier
+    rdvs().forEach(r=>{ if(r.date>=min && r.date<=max) r.parti = !parUid.has(r.uid); });   // plus dans l'agenda : agenda changé, ou rendez-vous recréé
     rdvs().forEach(r=>{ if(!parUid.has(r.uid) && !r.annule && r.date>=min && r.date<=max && !factureDuRdv(r)){ r.annule = true; r.disparu = true; n.annules++; } });
   }
   S.rdv = rdvs().filter(r=>r.date>=dateDecalee(-365));   // on n'en garde qu'un an
@@ -4608,7 +4650,8 @@ function fusionnerAgenda(evs, {complet=false}={}){
 function blocAgenda(){
   const l = rdvs().slice().sort((a,b)=>(a.date+a.heure).localeCompare(b.date+b.heure));
   const af = l.filter(r=>etatRdv(r)==='afacturer'), av = l.filter(r=>etatRdv(r)==='avenir');
-  const ann = l.filter(r=>etatRdv(r)==='annule' && r.date>=dateDecalee(-14)), ign = l.filter((r,i)=>etatRdv(r)==='ignore' && r.date>=dateDecalee(-30) && (!r.ignoreSerie || l.findIndex(x=>x.serie===r.serie && etatRdv(x)==='ignore' && x.date>=dateDecalee(-30))===i));
+  const annF = l.filter(r=>{ if(!r.annule || r.date<dateDecalee(-14)) return false; const f = factureDuRdv(r); return !!f && !estAbsence(f) && !l.some(x=>x!==r && !x.annule && factureDuRdv(x)===f); });   // annulé dans l'agenda après avoir été facturé
+  const ann = l.filter(r=>etatRdv(r)==='annule' && r.date>=dateDecalee(-14)), ign = l.filter((r,i)=>etatRdv(r)==='ignore' && (!r.ignoreSerie || l.findIndex(x=>x.serie===r.serie && etatRdv(x)==='ignore')===i));
   const jour = d => d===today() ? 'Aujourd’hui' : d===dateDecalee(-1) ? 'Hier' : d===dateDecalee(1) ? 'Demain' : fdate(d);
   const ligne = (r, actions) => `<div class="rdv"><div class="rdv-quand"><b>${jour(r.date)}</b><span>${esc(r.heure)}</span></div>
     <div class="rdv-qui">${esc(r.titre)}${(()=>{ const cs = clientsDuRdv(r); return cs.length===1 ? `<span class="muted">dossier : ${esc(libClient(cs[0]))}</span>` : cs.length>1 ? '<span class="muted">plusieurs dossiers possibles</span>' : '<span class="muted">nouveau client</span>'; })()}</div>
@@ -4618,28 +4661,34 @@ function blocAgenda(){
     ${!l.length?`<p class="muted" style="margin:0">Importez le fichier agenda (.ics) de votre agenda (Doctolib peut recopier vos rendez-vous dans Google Agenda ou Outlook, qui savent l’exporter). Les rendez-vous passés apparaissent ici : un clic, et la séance est facturée. Réimportez le fichier pour voir les annulations.</p>`:''}
     ${af.length?`<div class="rdv-liste">${af.map(r=>ligne(r, `<button class="btn sm rouge" data-act="rdvFacturer" data-id="${esc(r.uid)}">Facturer</button><button class="btn sm" data-act="rdvAbsence" data-id="${esc(r.uid)}">Absence facturée</button><button class="btn sm ghost" data-act="rdvIgnorer" data-id="${esc(r.uid)}" aria-label="Ignorer le rendez-vous ${esc(r.titre)}">Ignorer</button>`)).join('')}</div>`:''}
     ${ann.length?`<h3 class="cond agenda-h">Annulés <small class="muted">ces 15 derniers jours</small></h3><div class="rdv-liste">${ann.map(r=>ligne(r, `<span class="tag off">Annulé${r.disparu?' (retiré de l’agenda)':''}</span><button class="btn sm ghost" data-act="rdvAbsence" data-id="${esc(r.uid)}">Facturer quand même</button>`)).join('')}</div>`:''}
-    ${av.length?`<details class="agenda-avenir"><summary>${av.length} rendez-vous à venir</summary><div class="rdv-liste">${av.map(r=>ligne(r,'<span class="tag wait">À venir</span>')).join('')}</div></details>`:''}
-    ${ign.length?`<details class="agenda-avenir"><summary>${plur(ign.length,'rendez-vous ignoré','rendez-vous ignorés')}</summary><div class="rdv-liste">${ign.map(r=>ligne(r,`<button class="btn sm ghost" data-act="rdvRemettre" data-id="${esc(r.uid)}" aria-label="Remettre ${esc(r.titre)}">Remettre</button>`)).join('')}</div></details>`:''}
-    ${l.length?`<p class="muted agenda-note">Dernier import : ${fdt(l.reduce((m,r)=>r.importeLe>m?r.importeLe:m,''))}. Réimportez le fichier pour voir les nouveaux rendez-vous et les annulations.</p>`:''}
+    ${annF.length?`<h3 class="cond agenda-h">Annulés, mais déjà facturés</h3><div class="rdv-liste">${annF.map(r=>ligne(r, `<span class="tag off">Annulé</span><button class="btn sm" data-act="openFact" data-id="${esc(factureDuRdv(r).id)}">Ouvrir la facture</button>`)).join('')}</div>`:''}
+    ${av.length?`<details class="agenda-avenir" data-pli="agAvenir"${(UI.plis||{}).agAvenir?' open':''}><summary>${av.length} rendez-vous à venir</summary><div class="rdv-liste">${av.map(r=>ligne(r,'<span class="tag wait">À venir</span>')).join('')}</div></details>`:''}
+    ${ign.length?`<details class="agenda-avenir" data-pli="agIgnores"${(UI.plis||{}).agIgnores?' open':''}><summary>${plur(ign.length,'rendez-vous ignoré','rendez-vous ignorés')}</summary><div class="rdv-liste">${ign.map(r=>ligne(r,`<button class="btn sm ghost" data-act="rdvRemettre" data-id="${esc(r.uid)}" aria-label="Remettre ${esc(r.titre)}">Remettre</button>`)).join('')}</div></details>`:''}
+    ${l.length?`<p class="muted agenda-note">Dernier import : ${fdt(l.reduce((m,r)=>r.importeLe>m?r.importeLe:m,(()=>{ try{ return localStorage.getItem(LIEN_KEY+'-le')||''; }catch(e){ return ''; } })()))}. Réimportez le fichier pour voir les nouveaux rendez-vous et les annulations.</p>`:''}
   </section>`;
 }
+/** la fenêtre de séance porte le rendez-vous d'où elle vient : la facture lui est rattachée même si l'heure est corrigée, et jamais si la fenêtre est abandonnée */
+function lierRdv(fm, uid){ let i = fm.querySelector('[name=rdvUid]'); if(!i){ i = document.createElement('input'); i.type = 'hidden'; i.name = 'rdvUid'; fm.append(i); } i.value = uid;
+  const box = fm.closest('.box'), r = rdvs().find(x=>x.uid===uid); if(!box || !r) return; const cs = clientsDuRdv(r); box.querySelectorAll('.note-rdv').forEach(x=>x.remove());
+  box.insertAdjacentHTML('afterbegin', `<p class="notecli note-rdv" style="margin:0 46px 12px 0">Rendez-vous de l’agenda\u00a0: <b>${esc(r.titre)}</b>, ${fdate(r.date)} à ${esc(r.heure)}.${cs.length>1?' Plusieurs dossiers portent ce nom\u00a0: choisissez le bon.':!cs.length?' Nouveau client\u00a0: vérifiez le nom et le prénom.':''}</p>`); }
 /** ouvre la fenêtre de séance pré-remplie avec le rendez-vous (client, date, heure) */
 function facturerRdv(r, absence){
-  const cs = clientsDuRdv(r);
-  UI.rdvEnCours = {uid:r.uid, date:r.date, heure:r.heure};
+  const cs = clientsDuRdv(r), dr = UI.seanceDraft;
+  if(dr && !dr.remplace && (dr.values||{}).rdvUid!==r.uid) UI.seanceDraft = null;   // séance gardée pour un autre rendez-vous : ses cases ne doivent pas servir à celui-ci
   modalSeance(cs.length===1 ? cs[0].id : null);
   const fm = $('#fseance'); if(!fm) return;
+  lierRdv(fm, r.uid);
   const set = (n, v) => { const el = fm.querySelector(`[name=${n}]`); if(el){ el.value = v; el.dispatchEvent(new Event('input', {bubbles:true})); } };
   if(!cs.length){ const sel = fm.querySelector('select[name=clientId]'); sel.value = '__new'; sel.dispatchEvent(new Event('change', {bubbles:true})); const g = nomDuRdv(r); set('nvNom', g.nom); set('nvPrenom', g.prenom); }
   set('dateSeance', r.date); set('heureSeance', r.heure);
-  if(absence){ const a = fm.querySelector('[name=absence]'); if(a){ a.checked = true; a.dispatchEvent(new Event('change', {bubbles:true})); } }
-  const box = fm.closest('.box'); if(box) box.insertAdjacentHTML('afterbegin', `<p class="notecli" style="margin:0 0 12px">Rendez-vous de l’agenda : <b>${esc(r.titre)}</b>, ${fdate(r.date)} à ${esc(r.heure)}.${cs.length>1?' Plusieurs dossiers portent ce nom : choisissez le bon.':!cs.length?' Nouveau client : vérifiez le nom et le prénom.':''}</p>`);
+  { const a = fm.querySelector('[name=absence]'); if(a && a.checked!==!!absence){ a.checked = !!absence; a.dispatchEvent(new Event('change', {bubbles:true})); } }
 }
 // la facture créée depuis la fenêtre ouverte par l'agenda est rattachée au rendez-vous
 { const creer = creerFacture;
   creerFacture = function(d){
-    const f = creer(d), e = UI.rdvEnCours;
-    if(e && f && f.dateSeance===e.date && f.heureSeance===e.heure){ const r = rdvs().find(x=>x.uid===e.uid); if(r){ r.factureId = f.id; r.ignore = false; } UI.rdvEnCours = null; }
+    const f = creer(d), r = f && d.rdvUid && rdvs().find(x=>x.uid===d.rdvUid);
+    if(r && (f.dateSeance===r.date || clientsDuRdv(r).some(c=>c.id===f.clientId))){ r.factureId = f.id;   // ni le jour ni le client : ce n'est plus ce rendez-vous
+      r.ignore = false; }
     return f;
   }; }
 A.importAgenda = () => { const i = $('#import-ics'); if(i){ i.value = ''; i.click(); } };
@@ -4743,7 +4792,7 @@ F.flienagenda = form => {
 A.lienAgenda = () => modalLienAgenda();
 A.actualiserAgenda = () => actualiserAgenda(false);
 A.oublierLienAgenda = () => { try{ localStorage.removeItem(LIEN_KEY); localStorage.removeItem(LIEN_KEY+'-le'); }catch(e){} closeModal(); render(); toast('Lien de l’agenda retiré de cet ordinateur.'); };
-A.importAgendaFichier = () => { closeModal(); render(); A.importAgenda(); };
+A.importAgendaFichier = () => { closeModal(); go('seances'); A.importAgenda(); };   // le choix du fichier est sur la page Séances
 
 // le bloc Agenda (page Séances) montre « Actualiser l'agenda » quand un lien est enregistré
 { const bloc = blocAgenda;
@@ -4931,7 +4980,7 @@ function blocEssentiel(){
   const tuile = (l, v, s, cls='') => `<div class="ess-tuile ${cls}"><div class="l">${l}</div><div class="v cond">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
   return `<section class="sheet essentiel"><h2 class="cond">Votre compta en clair</h2>
     <p class="ess-intro">Tout s’écrit <b>tout seul</b>&nbsp;: chaque séance et chaque paiement sont inscrits automatiquement dans vos livres obligatoires. Vous n’avez <b>aucune écriture</b> à faire.</p>
-    <div class="ess-tuiles">${tuile(`Encaissé en ${an}`, eur(encAn), 'ce que vous avez reçu', 'ok')}${tuile('Ce trimestre', eur(encT), perLabel(tq))}${tuile('Reste à encaisser', eur(reste), du.length?plur(du.length,'facture')+' en attente':'tout est payé', du.length?'wait':'')}${tuile(`Factures ${an}`, String(nbF), '<button class="linkbtn" data-act="go" data-v="factures">les voir</button>')}</div>
+    <div class="ess-tuiles">${tuile(`Encaissé en ${an}`, eur(encAn), 'ce que vous avez reçu', 'ok')}${tuile('Ce trimestre', eur(encT), perLabel(tq))}${tuile('Reste à encaisser', eur(reste), du.length?plur(du.length,'facture')+' en attente':'tout est payé', du.length?'wait':'')}${tuile(`Factures ${an}`, String(nbF), '<button class="linkbtn" data-act="voirFactures">les voir</button>')}</div>
     <h3 class="cond ess-h">Vos seuls gestes</h3>
     <ol class="ess-gestes">
       <li><b>Encaisser</b> les séances pas encore payées${du.length?`&nbsp;: <b>${plur(du.length,'facture')}</b>, juste au-dessus.`:'&nbsp;: rien en attente.'}</li>
@@ -4996,7 +5045,9 @@ function messageFacture(f){
   return {sujet:`Note d’honoraires ${f.numero}`, corps:`Bonjour,\n\nVeuillez trouver ci-joint la note d’honoraires n° ${f.numero} pour la séance du ${fdate(f.dateSeance)}.\n\nBien cordialement,\n${nomPraticien()||''}`};
 }
 A.pasEnvoyee = d => { const f = facture(d.id); if(!f || !f.envoiLe) return; f.envoiLe = ''; addLog(`Facture ${f.numero} · remise à envoyer`); if(!persist()) return; render(); rattacherFocusModale(); modalFacture(f.id); toast('Facture remise dans «\u00a0Pas encore envoyées\u00a0».'); };
-function marquerEnvoyee(f){ f = facture(f.id); if(!f) return; f.envoiLe = today(); addLog(`Facture ${f.numero} · envoyée au client`); if(persist()) render(); }
+function marquerEnvoyee(f){ f = facture(f.id); if(!f) return; f.envoiLe = today(); addLog(`Facture ${f.numero} · envoyée au client`); if(!persist()) return; render();
+  const m = $('#modal-root .modal'), b = m && [...m.querySelectorAll('[data-act=envoyerFact],[data-act=envoyerFactEmail]')].find(x=>x.dataset.id===f.id), env = b && b.closest('.envoi');   // la fenêtre ouverte le montre aussi
+  if(env) env.outerHTML = blocEnvoi(f); else if(b && m.querySelector('.inv')){ rattacherFocusModale(); modalFacture(f.id); } }
 /** partage du PDF vers la messagerie (pièce jointe) ; sinon : PDF téléchargé + e-mail préparé avec le destinataire */
 function envoyerFacture(f){
   if(!f || !pdfReady()) return;
@@ -5039,7 +5090,7 @@ const blocEnvoi = f => { const c = client(f.clientId); if(!c || f.annulee) retur
    totaux en formules, en-têtes figés et filtres. Fabriqué sur l'ordinateur (JSZip), rien n'est envoyé.
    ===================================================================== */
 const XL = (()=>{
-  const x = s => String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'');
+  const x = s => String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF\uFFFE\uFFFF]/g, m=>m.length===2?m:'');   // demi-émoji et caractères interdits en XML
   const col = i => { let s = ''; i++; while(i>0){ const m = (i-1)%26; s = String.fromCharCode(65+m)+s; i = Math.floor((i-1)/26); } return s; };
   const serie = d => (Date.UTC(+d.slice(0,4), +d.slice(5,7)-1, +d.slice(8,10)) - Date.UTC(1899,11,30)) / 86400000;
   // styles : 0 texte · 1 en-tête · 2 euros · 3 date · 4 euros gras · 5 texte gras · 6 titre · 7 euros rouge si négatif (via format)
@@ -5121,7 +5172,7 @@ function feuillesCompta(an){
   const statut = f => f.annulee ? `Annulée (${avoirOf(f).numero})` : f.paye ? 'Réglée' : f.creditImpute ? 'Réglée en partie' : 'À encaisser';
   const actives = fs.filter(f=>!f.annulee), reste = f => f.annulee || f.paye ? 0 : resteDu(f);   // ce qui reste vraiment à encaisser
   const fFact = {nom:'Factures', titre:`Factures ${an} — ${nomP}`, largeurs:[12,12,12,8,26,32,13,20,12,18,13,13], entetes:['N°','Émise le','Séance','Heure','Client','Prestation','Montant','Statut','Payée le','Mode','Reste dû','Envoyée le'],
-    lignes:[...fs.map(f=>[f.numero, {d:f.dateEmission}, {d:f.dateSeance}, f.heureSeance, f.clientNom, f.prestation, {e:f.montant}, statut(f), f.paye?{d:f.datePaiement}:'', f.paye?(MODES[f.modePaiement]?.l||''):'', {e:reste(f)}, f.envoiLe?{d:f.envoiLe}:''])]};
+    lignes:[...fs.map(f=>[f.numero, {d:f.dateEmission}, {d:f.dateSeance}, f.heureSeance, f.clientNom, f.prestation, {e:f.montant}, statut(f), f.paye?{d:f.datePaiement}:'', f.paye?maj1(libReglement(f)):'', {e:reste(f)}, f.envoiLe?{d:f.envoiLe}:''])]};
   fFact.lignes.push(tot(['Total (hors annulées)','','','','','', {e:sum(actives,'montant'), gras:true}, '', '', '', somme(10, fs.length, round2(actives.reduce((t,f)=>t+reste(f),0))), '']));
   // Journal
   const ecr = ecrituresPer(an);
@@ -5157,7 +5208,7 @@ async function exporterExcel(an, el){
   try{
     const blob = await XL.classeur(feuillesCompta(an));
     download(`Comptabilite_${an}.xlsx`, blob);
-    addLog(`Comptabilité ${an} exportée en Excel`);
+    addLog(`Comptabilité ${an} exportée en Excel`); persist();
     toast(`Classeur Excel prêt : Comptabilite_${an}.xlsx (résumé, recettes, factures, journal, grand livre, balance).`);
   }catch(err){ toast('Export Excel impossible : '+err.message); }
   finally{ if(el) el.disabled = false; }
@@ -5334,19 +5385,26 @@ function paiementsReportes(f){
   }
   return out;
 }
+/** tous les paiements d'une facture corrigée : celui encaissé sur elle, puis ceux reçus pour les factures qu'elle remplace */
+function paiementsCorrigeables(f){
+  const l = paiementsReportes(f); if(!l.length || !f.paye || f.modePaiement==='avoir') return l;
+  const ecr = S.ecritures.filter(e=>e.factureId===f.id && estReglement(e) && !e.extourne), b = ecr.find(e=>e.compte==='512'||e.compte==='530');
+  return b ? [{src:f, ecr, montant:b.debit, date:b.date, mode:f.modePaiement}, ...l] : l;
+}
 function modalPaiementReporte(id){
-  const f = facture(id), l = f && !f.annulee ? paiementsReportes(f) : []; if(!l.length) return;
-  const p = l[0];
-  openModal(`<h2 class="cond">Corriger le paiement</h2><p>Facture <span class="mono">${esc(f.numero)}</span> · ${esc(f.clientNom)}. Le paiement a été reçu pour la facture ${esc(p.src.numero)}, que celle-ci remplace.</p>
+  const f = facture(id), l = f && !f.annulee ? paiementsCorrigeables(f) : []; if(!l.length) return;
+  const p = l[0], propre = p.src===f;
+  openModal(`<h2 class="cond">Corriger le paiement</h2><p>Facture <span class="mono">${esc(f.numero)}</span> · ${esc(f.clientNom)}. ${propre ? `Elle a été payée en ${l.length} fois.` : `Le paiement a été reçu pour la facture ${esc(p.src.numero)}, que celle-ci remplace.`}</p>
   <form id="freport" data-id="${f.id}">${l.length>1?`<label class="l" for="frp-src">Quel paiement ?</label><select name="src" id="frp-src">${l.map(x=>`<option value="${x.src.id}">${eur(x.montant)} ${esc(parMode(x.mode))}, le ${fdate(x.date)}</option>`).join('')}</select>`:`<input type="hidden" name="src" value="${p.src.id}"><p><b>${eur(p.montant)}</b> <span class="muted">noté ${esc(parMode(p.mode))}, le ${fdate(p.date)}</span></p>`}
     <div class="row"><div><label class="l" for="frp-mode">Bon moyen de paiement</label><select name="mode" id="frp-mode">${MODES_CAISSE.map(k=>`<option value="${k}"${k===p.mode?' selected':''}>${MODES[k].l}</option>`).join('')}</select></div>
     <div><label class="l" for="frp-date">Bonne date</label><input type="date" name="date" id="frp-date" value="${p.date}" max="${today()}" required></div></div>
+    ${propre?`<p class="muted" style="font-size:13.5px;margin:12px 0 0">Les ${eur(p.montant)} notés ${esc(parMode(p.mode))} n’ont pas été reçus ? <button type="button" class="btn sm ghost" data-act="retirerPaiement" data-id="${f.id}">Retirer ce paiement</button></p>`:''}
     <p class="muted" style="font-size:13.5px">Le montant ne change pas. Le client n’a pas payé du tout&nbsp;? Annulez la facture, puis enregistrez de nouveau la séance.</p>
     <div class="actions"><button class="btn rouge">Enregistrer</button><button type="button" class="btn ghost" data-act="openFact" data-id="${f.id}">Retour à la facture</button></div></form>`);
 }
-document.addEventListener('change', e=>{ if(e.target.id!=='frp-src') return; const fm = e.target.form, p = paiementsReportes(facture(fm.dataset.id)).find(x=>x.src.id===e.target.value); if(p){ fm.mode.value = p.mode; fm.date.value = p.date; } });
+document.addEventListener('change', e=>{ if(e.target.id!=='frp-src') return; const fm = e.target.form, p = paiementsCorrigeables(facture(fm.dataset.id)).find(x=>x.src.id===e.target.value); if(p){ fm.mode.value = p.mode; fm.date.value = p.date; } });
 F.freport = form => {
-  const d = formData(form), f = facture(form.dataset.id), p = f && paiementsReportes(f).find(x=>x.src.id===d.src), m = MODES[d.mode]; if(!p || !m) return;
+  const d = formData(form), f = facture(form.dataset.id), p = f && paiementsCorrigeables(f).find(x=>x.src.id===d.src), m = MODES[d.mode]; if(!p || !m) return;
   if(!isDate(d.date) || d.date > today()) return toast('Indiquez la date du paiement (pas dans le futur).');
   if(d.mode===p.mode && d.date===p.date) return modalFacture(f.id);
   if(trimestre(d.date)!==trimestre(p.date) && !confirm(`La recette de ${eur(p.montant)} passe du ${perLabel(trimestre(p.date))} au ${perLabel(trimestre(d.date))}. Si ces trimestres sont déjà déclarés à l’URSSAF, corrigez vos déclarations.\n\nConfirmer cette date\u00a0?`)) return;
@@ -5358,7 +5416,7 @@ F.freport = form => {
   addLog(`Paiement corrigé · ${f.numero} · ${eur(p.montant)} ${parMode(d.mode)} le ${fdate(d.date)}`);
   if(!persist()) return; render(); rattacherFocusModale(); modalFacture(f.id); toast('Paiement corrigé.');
 };
-{ const orig = A.unregler; A.unregler = (d, el, e) => { const f = facture(d.id); return f && !f.annulee && paiementsReportes(f).length ? modalPaiementReporte(f.id) : orig(d, el, e); }; }
+{ const orig = A.unregler; A.retirerPaiement = orig; A.unregler = (d, el, e) => { const f = facture(d.id); return f && !f.annulee && paiementsReportes(f).length ? modalPaiementReporte(f.id) : orig(d, el, e); }; }
 /** crédit du client utilisé par erreur sur une séance pas entièrement payée */
 A.retirerCredit = d => { const f = facture(d.id); if(!f || f.paye || f.annulee || !f.creditImpute || paiementsReportes(f).length) return;
   if(!confirm(`Ne plus utiliser le crédit du client (${eur(f.creditImpute)}) pour la facture ${f.numero}\u00a0?\n\nLe client retrouve son crédit, et ${eur(f.montant)} restent à encaisser.`)) return;
